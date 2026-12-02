@@ -565,11 +565,12 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 
 	// check if we have peers that we found to hold stale records. If so,
 	// update them asynchronously.
-	if len(fixupPeers) == 0 {
+	if len(fixupPeers) == 0 || !d.track() {
 		return
 	}
 
 	go func() {
+		defer d.goroutines.Done()
 		msg := &pb.Message{
 			Type:   pb.Message_PUT_VALUE,
 			Key:    routingKey,

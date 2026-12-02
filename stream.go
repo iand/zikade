@@ -29,6 +29,12 @@ import (
 // actually starts handling the stream and depending on the outcome resets or
 // closes it.
 func (d *DHT) streamHandler(s network.Stream) {
+	if !d.track() {
+		d.warnErr(s.Reset(), "failed to reset stream")
+		return
+	}
+	defer d.goroutines.Done()
+
 	attrs := []attribute.KeyValue{
 		tele.AttrPeerID(d.host.ID().String()),
 		tele.AttrInstanceID(fmt.Sprintf("%p", d)),

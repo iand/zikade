@@ -59,6 +59,9 @@ type DHT struct {
 	// datastore is the store the Amino backends and the provide set share.
 	datastore Datastore
 
+	// ownsDatastore is true when New created the datastore.
+	ownsDatastore bool
+
 	// provideKeys holds the Kademlia keys of the CIDs passed to Provide, so the region survey
 	// can reprovide them.
 	provideKeys *providerKeystore
@@ -77,6 +80,12 @@ type DHT struct {
 
 	// indicates whether this DHT instance was stopped ([DHT.Close] was called).
 	stopped atomic.Bool
+
+	// stopMu orders the start of a tracked goroutine against Close setting stopped.
+	stopMu sync.RWMutex
+
+	// goroutines counts the DHT's own goroutines that Close waits for.
+	goroutines sync.WaitGroup
 }
 
 // New constructs a new [DHT] for the given underlying host and with the given
@@ -199,9 +208,19 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 	}
 
 	// consume these events asynchronously
-	go d.consumeNetworkEvents(d.sub)
+	d.goroutines.Go(func() { d.consumeNetworkEvents(d.sub) })
 
 	return d, nil
+}
+
+func (d *DHT) track() bool {
+	d.stopMu.RLock()
+	defer d.stopMu.RUnlock()
+	if d.stopped.Load() {
+		return false
+	}
+	d.goroutines.Add(1)
+	return true
 }
 
 // addBootstrapPeers records the addresses of the configured bootstrap peers in the
@@ -232,6 +251,8 @@ func (d *DHT) initAminoBackends() (map[string]Backend, error) {
 		dstore = d.cfg.Datastore
 	} else if dstore, err = InMemoryDatastore(); err != nil {
 		return nil, fmt.Errorf("new default datastore: %w", err)
+	} else {
+		d.ownsDatastore = true
 	}
 
 	// wrap datastore in open telemetry tracing
@@ -275,19 +296,41 @@ func (d *DHT) initAminoBackends() (map[string]Backend, error) {
 	}, nil
 }
 
-// Close cleans up all resources associated with this DHT.
+// Close stops the DHT, waits for its goroutines to exit and releases its resources.
 func (d *DHT) Close() error {
-	if d.stopped.Swap(true) {
+	d.stopMu.Lock()
+	alreadyStopped := d.stopped.Swap(true)
+	d.stopMu.Unlock()
+	if alreadyStopped {
 		return nil
 	}
+
+	d.modeMu.Lock()
+	d.host.RemoveStreamHandler(d.cfg.ProtocolID)
+	d.modeMu.Unlock()
 
 	if err := d.sub.Close(); err != nil {
 		d.debugErr(err, "failed closing event bus subscription")
 	}
 
+	// kill all active streams using the DHT protocol.
+	for _, c := range d.host.Network().Conns() {
+		for _, s := range c.GetStreams() {
+			if s.Protocol() != d.cfg.ProtocolID {
+				continue
+			}
+
+			if err := s.Reset(); err != nil {
+				d.debugErr(err, "failed closing stream")
+			}
+		}
+	}
+
 	if err := d.kad.Close(); err != nil {
 		d.debugErr(err, "failed closing coordinator")
 	}
+
+	d.goroutines.Wait()
 
 	for ns, b := range d.backends {
 		closer, ok := b.(io.Closer)
@@ -300,32 +343,9 @@ func (d *DHT) Close() error {
 		}
 	}
 
-	// TODO: improve the following.
-	// If the protocol is the IPFS kademlia protocol
-	// and the user didn't provide a datastore implementation, we have initialized
-	// an in-memory datastore and assigned it to all backends. In the following
-	// we check if the conditions are met that we have initialized the datastore
-	// and the get hold of a reference to that datastore by looking in our
-	// backends map and casting one to one of our known providers.
-	if d.cfg.ProtocolID == ProtocolIPFS && d.cfg.Datastore == nil {
-		if pbe, err := typedBackend[*ProvidersBackend](d, namespaceProviders); err == nil {
-			if err := pbe.datastore.Close(); err != nil {
-				d.warnErr(err, "failed closing in memory datastore")
-			}
-		}
-	}
-
-	// kill all active streams using the DHT protocol.
-	for _, c := range d.host.Network().Conns() {
-		for _, s := range c.GetStreams() {
-
-			if s.Protocol() != d.cfg.ProtocolID {
-				continue
-			}
-
-			if err := s.Reset(); err != nil {
-				d.debugErr(err, "failed closing stream")
-			}
+	if d.ownsDatastore {
+		if err := d.datastore.Close(); err != nil {
+			d.warnErr(err, "failed closing in memory datastore")
 		}
 	}
 
@@ -339,6 +359,9 @@ func (d *DHT) Close() error {
 func (d *DHT) setServerMode() {
 	d.modeMu.Lock()
 	defer d.modeMu.Unlock()
+	if d.stopped.Load() {
+		return
+	}
 
 	d.log.Info("Activating DHT server mode")
 
@@ -355,6 +378,9 @@ func (d *DHT) setServerMode() {
 func (d *DHT) setClientMode() {
 	d.modeMu.Lock()
 	defer d.modeMu.Unlock()
+	if d.stopped.Load() {
+		return
+	}
 
 	d.log.Info("Activating DHT client mode")
 

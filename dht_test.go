@@ -3,12 +3,16 @@ package zikade
 import (
 	"bytes"
 	"context"
+	"errors"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/libp2p/go-libp2p"
 	record "github.com/libp2p/go-libp2p-record"
+	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,6 +117,119 @@ func TestDHT_Close_idempotent(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// TestDHT_Close_refuses_new_streams checks that a server DHT stops accepting DHT streams once it
+// is closed.
+func TestDHT_Close_refuses_new_streams(t *testing.T) {
+	ctx := kadtest.CtxShort(t)
+	client, serverDHT := newPeerPair(t)
+
+	require.NoError(t, serverDHT.Close())
+
+	// negotiation can be deferred until the stream is first used, and the refusal then arrives
+	// either as a multistream reply or as a reset of the stream
+	s, err := client.NewStream(ctx, serverDHT.host.ID(), serverDHT.cfg.ProtocolID)
+	if err == nil {
+		trw := newTestReadWriter(s)
+		if err = trw.WriteMsg(&pb.Message{Type: pb.Message_PING}); err == nil {
+			_, err = trw.ReadMsg()
+		}
+	}
+	require.Error(t, err)
+
+	var serr *network.StreamError
+	refused := strings.Contains(err.Error(), "protocols not supported") ||
+		(errors.As(err, &serr) && serr.ErrorCode == network.StreamProtocolNegotiationFailed)
+	require.True(t, refused, "stream was not refused during protocol negotiation: %v", err)
+}
+
+// TestDHT_Close_mode_change_after_close checks that a mode change arriving after Close does not
+// register the stream handler again.
+func TestDHT_Close_mode_change_after_close(t *testing.T) {
+	d := newTestDHT(t)
+	require.NoError(t, d.Close())
+
+	d.setServerMode()
+	require.NotContains(t, d.host.Mux().Protocols(), d.cfg.ProtocolID)
+}
+
+// TestDHT_Close_waits_for_goroutines checks that no goroutine running DHT code remains once Close
+// returns, including the handler of a stream that is open when Close is called.
+func TestDHT_Close_waits_for_goroutines(t *testing.T) {
+	ctx := kadtest.CtxShort(t)
+
+	before := goroutineIDs()
+	client, serverDHT := newPeerPair(t)
+
+	// complete one request so the stream handler is running and waiting for the next message
+	s, err := client.NewStream(ctx, serverDHT.host.ID(), serverDHT.cfg.ProtocolID)
+	require.NoError(t, err)
+	trw := newTestReadWriter(s)
+	require.NoError(t, trw.WriteMsg(&pb.Message{Type: pb.Message_FIND_NODE, Key: []byte("random-key")}))
+	_, err = trw.ReadMsg()
+	require.NoError(t, err)
+
+	require.NoError(t, serverDHT.Close())
+
+	for id, stack := range zikadeGoroutines() {
+		if !before[id] {
+			t.Errorf("goroutine running DHT code remains after Close:\n%s", stack)
+		}
+	}
+}
+
+// goroutineStacks returns the stack of every goroutine except the caller's, keyed by goroutine id.
+func goroutineStacks() map[string]string {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+
+	stacks := map[string]string{}
+	for g := range strings.SplitSeq(string(buf), "\n\n") {
+		header, _, _ := strings.Cut(g, "\n")
+		if strings.Contains(header, "[running]") {
+			continue
+		}
+		fields := strings.Fields(header)
+		if len(fields) < 2 {
+			continue
+		}
+		stacks[fields[1]] = g
+	}
+	return stacks
+}
+
+// goroutineIDs returns the ids of every goroutine except the caller's.
+func goroutineIDs() map[string]bool {
+	ids := map[string]bool{}
+	for id := range goroutineStacks() {
+		ids[id] = true
+	}
+	return ids
+}
+
+// zikadeGoroutines returns the stacks of the goroutines that zikade started and that are running
+// code from this package outside its tests.
+//
+// Goroutines that xorbie's coordinator started are left out, since kad-rf-close-node-handlers
+// covers them.
+func zikadeGoroutines() map[string]string {
+	found := map[string]string{}
+	for id, stack := range goroutineStacks() {
+		if strings.Contains(stack, "github.com/probe-lab/zikade.") &&
+			!strings.Contains(stack, "_test.go") &&
+			!strings.Contains(stack, "github.com/iand/xorbie.") {
+			found[id] = stack
+		}
+	}
+	return found
 }
 
 // TestDHT_bootstrap_peer_addresses_known_at_startup checks that the addresses of the
