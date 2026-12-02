@@ -883,6 +883,89 @@ func TestDHT_SearchValue_stops_with_cancelled_context(t *testing.T) {
 	kadtest.AssertClosed(t, ctx, valueChan)
 }
 
+// TestDHT_SearchValue_unread_cancelled checks that cancelling the context of a search whose
+// caller reads nothing closes the output channel, whether the waiting value came from the local
+// store or from a remote peer.
+func TestDHT_SearchValue_unread_cancelled(t *testing.T) {
+	testCases := []struct {
+		name   string
+		holder func(local, remote *DHT) *DHT
+	}{
+		{name: "local", holder: func(local, remote *DHT) *DHT { return local }},
+		{name: "remote", holder: func(local, remote *DHT) *DHT { return remote }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := kadtest.CtxBubble(t)
+
+				top := NewBubbleTopology(t)
+				d1 := top.AddServer(nil)
+				d2 := top.AddServer(nil)
+				top.Connect(ctx, d1, d2)
+
+				key, v := makePkKeyValue(t)
+				require.NoError(t, tc.holder(d1, d2).putValueLocal(ctx, key, v))
+
+				searchCtx, cancel := context.WithCancel(ctx)
+				valChan, err := d1.SearchValue(searchCtx, key)
+				require.NoError(t, err)
+
+				// the search is now waiting to send the value to a caller that does not read it
+				synctest.Wait()
+				cancel()
+				synctest.Wait()
+
+				select {
+				case val, ok := <-valChan:
+					require.False(t, ok, "search was still waiting to send %x after cancellation", val)
+				default:
+					t.Fatal("output channel was not closed after cancellation")
+				}
+			})
+		})
+	}
+}
+
+// TestDHT_SearchValue_fixup_outlives_caller checks that a peer found holding an older record is
+// sent the newer one when the caller cancels its context as soon as the search ends.
+func TestDHT_SearchValue_fixup_outlives_caller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := kadtest.CtxBubble(t)
+
+		_, priv := newIdentity(t)
+		_, olderValue := makeIPNSKeyValue(t, priv, 1, time.Hour)
+		key, newerValue := makeIPNSKeyValue(t, priv, 2, time.Hour)
+
+		// d1 hears from d2 before it learns of d3, so d2 is the peer found holding the older record
+		top := NewBubbleTopology(t)
+		d1 := top.AddServer(nil)
+		d2 := top.AddServer(nil)
+		d3 := top.AddServer(nil)
+		top.ConnectChain(ctx, d1, d2, d3)
+
+		require.NoError(t, d2.putValueLocal(ctx, key, olderValue))
+		require.NoError(t, d3.putValueLocal(ctx, key, newerValue))
+
+		searchCtx, cancel := context.WithCancel(ctx)
+		valChan, err := d1.SearchValue(searchCtx, key, RoutingQuorum(0))
+		require.NoError(t, err)
+
+		var last []byte
+		for val := range valChan {
+			last = val
+		}
+		cancel()
+		require.Equal(t, newerValue, last)
+
+		synctest.Wait()
+		val, err := d2.GetValue(ctx, key, routing.Offline)
+		require.NoError(t, err)
+		require.Equal(t, newerValue, val)
+	})
+}
+
 func TestDHT_SearchValue_has_record_locally(t *testing.T) {
 	// Test setup:
 	// There is just one other server that returns a valid value.

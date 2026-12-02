@@ -86,6 +86,10 @@ type DHT struct {
 
 	// goroutines counts the DHT's own goroutines that Close waits for.
 	goroutines sync.WaitGroup
+
+	// lifetime is the context of work the DHT starts for itself, which Close cancels.
+	lifetime       context.Context
+	cancelLifetime context.CancelFunc
 }
 
 // New constructs a new [DHT] for the given underlying host and with the given
@@ -104,6 +108,7 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 		cfg:  cfg,
 		log:  cfg.Logger,
 	}
+	d.lifetime, d.cancelLifetime = context.WithCancel(context.Background())
 
 	nid := kadt.PeerID(d.host.ID())
 
@@ -326,6 +331,7 @@ func (d *DHT) Close() error {
 		}
 	}
 
+	d.cancelLifetime()
 	if err := d.kad.Close(); err != nil {
 		d.debugErr(err, "failed closing coordinator")
 	}

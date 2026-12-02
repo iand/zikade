@@ -477,7 +477,12 @@ func (d *DHT) SearchValue(ctx context.Context, keyStr string, options ...routing
 
 	out := make(chan []byte)
 	go func() {
-		out <- rec.GetValue()
+		select {
+		case out <- rec.GetValue():
+		case <-ctx.Done():
+			close(out)
+			return
+		}
 		d.searchValueRoutine(ctx, b, ns, path, rOpt, out)
 	}()
 
@@ -510,7 +515,7 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 	// cancel the query.
 	quorum := d.getQuorum(ropt)
 
-	fn := func(ctx context.Context, id kadt.PeerID, resp *pb.Message, stats coordt.QueryStats) error {
+	fn := func(evCtx context.Context, id kadt.PeerID, resp *pb.Message, stats coordt.QueryStats) error {
 		rec := resp.GetRecord()
 		if rec == nil {
 			return nil
@@ -520,7 +525,7 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 			return nil
 		}
 
-		idx, _ := backend.Validate(ctx, path, best, rec.GetValue())
+		idx, _ := backend.Validate(evCtx, path, best, rec.GetValue())
 		switch idx {
 		case 0: // "best" is still the best value
 			if bytes.Equal(best, rec.GetValue()) {
@@ -541,7 +546,11 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 
 			// submit the new value to the user
 			best = rec.GetValue()
-			out <- best
+			select {
+			case out <- best:
+			case <-ctx.Done():
+				return coordt.ErrSkipRemaining
+			}
 		case -1: // "best" and rec.GetValue() are both invalid
 			return nil
 
@@ -577,6 +586,8 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 			Record: record.MakePutRecord(string(routingKey), best),
 		}
 
+		ctx, cancel := context.WithTimeout(d.lifetime, d.cfg.Query.Timeout)
+		defer cancel()
 		if _, err := d.kad.PublishStatic(ctx, msg, fixupPeers, len(fixupPeers)); err != nil {
 			d.log.Warn("Failed updating peer")
 		}
