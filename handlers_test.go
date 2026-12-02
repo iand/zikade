@@ -897,8 +897,8 @@ func BenchmarkDHT_handleGetValue(b *testing.B) {
 
 	fillRoutingTable(b, d, 250)
 
-	rbe, ok := d.backends[namespaceIPNS].(*RecordBackend)
-	require.True(b, ok)
+	rbe, err := typedBackend[*RecordBackend](d, namespaceIPNS)
+	require.NoError(b, err)
 
 	// fill datastore and build requests
 	reqs := make([]*pb.Message, b.N)
@@ -1380,8 +1380,8 @@ func BenchmarkDHT_handleGetProviders(b *testing.B) {
 
 	fillRoutingTable(b, d, 250)
 
-	be, ok := d.backends[namespaceIPNS].(*RecordBackend)
-	require.True(b, ok)
+	be, err := typedBackend[*ProvidersBackend](d, namespaceProviders)
+	require.NoError(b, err)
 
 	// fill datastore and build requests
 	keys := make([][]byte, b.N)
