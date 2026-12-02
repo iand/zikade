@@ -125,33 +125,25 @@ func (d *DHT) handleNewStream(ctx context.Context, s network.Stream) error {
 			return fmt.Errorf("reset stream deadline: %w", err)
 		}
 
-		ctx = tele.WithAttributes(ctx,
-			tele.AttrMessageType(req.GetType().String()),
-			tele.AttrKey(base64.StdEncoding.EncodeToString(req.GetKey())),
-		)
-
-		// extend metrics context and slogger with message information.
-		// ctx must be overwritten because in the next iteration metrics.KeyMessageType
-		// would already exist and tag.New would return an error.
-		slogger = slogger.With(
-			slog.String("type", req.GetType().String()),
-			slog.String("key", base64.StdEncoding.EncodeToString(req.GetKey())),
-		)
+		msgType := req.GetType().String()
+		msgKey := base64.StdEncoding.EncodeToString(req.GetKey())
+		msgCtx := tele.WithAttributes(ctx, tele.AttrMessageType(msgType), tele.AttrKey(msgKey))
+		msgLogger := slogger.With(slog.String("type", msgType), slog.String("key", msgKey))
 
 		// track message metrics
-		mattrs := metric.WithAttributeSet(tele.FromContext(ctx))
-		d.tele.ReceivedMessages.Add(ctx, 1, mattrs)
-		d.tele.ReceivedBytes.Record(ctx, int64(len(data)), mattrs)
+		mattrs := metric.WithAttributeSet(tele.FromContext(msgCtx))
+		d.tele.ReceivedMessages.Add(msgCtx, 1, mattrs)
+		d.tele.ReceivedBytes.Record(msgCtx, int64(len(data)), mattrs)
 
 		// 3. handle the message and gather response
-		slogger.LogAttrs(ctx, slog.LevelDebug, "handling message")
-		resp, err := d.handleMsg(ctx, s.Conn().RemotePeer(), req)
+		msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "handling message")
+		resp, err := d.handleMsg(msgCtx, s.Conn().RemotePeer(), req)
 		if err != nil {
-			slogger.LogAttrs(ctx, slog.LevelDebug, "error handling message", slog.Duration("time", time.Since(startTime)), slog.String("error", err.Error()))
-			d.tele.ReceivedMessageErrors.Add(ctx, 1, mattrs)
+			msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "error handling message", slog.Duration("time", time.Since(startTime)), slog.String("error", err.Error()))
+			d.tele.ReceivedMessageErrors.Add(msgCtx, 1, mattrs)
 			return err
 		}
-		slogger.LogAttrs(ctx, slog.LevelDebug, "handled message", slog.Duration("time", time.Since(startTime)))
+		msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "handled message", slog.Duration("time", time.Since(startTime)))
 
 		// if the handler didn't return a response, continue reading the stream
 		if resp == nil {
@@ -159,15 +151,15 @@ func (d *DHT) handleNewStream(ctx context.Context, s network.Stream) error {
 		}
 
 		// 4. sent remote peer our response
-		err = d.streamWriteMsg(ctx, slogger, s, resp)
+		err = d.streamWriteMsg(msgCtx, msgLogger, s, resp)
 		if err != nil {
 			return err
 		}
 
 		// final logging, metrics tracking
 		latency := time.Since(startTime)
-		slogger.LogAttrs(ctx, slog.LevelDebug, "responded to message", slog.Duration("time", latency))
-		d.tele.InboundRequestLatency.Record(ctx, float64(latency.Milliseconds()), mattrs)
+		msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "responded to message", slog.Duration("time", latency))
+		d.tele.InboundRequestLatency.Record(msgCtx, float64(latency.Milliseconds()), mattrs)
 	}
 }
 

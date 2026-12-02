@@ -2,8 +2,12 @@ package zikade
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"runtime"
+	"slices"
+	"sync"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -16,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/probe-lab/zikade/internal/kadtest"
 	"github.com/probe-lab/zikade/pb"
 )
 
@@ -51,13 +56,19 @@ func (trw testReadWriter) WriteMsg(msg *pb.Message) error {
 }
 
 func newPeerPair(t testing.TB) (host.Host, *DHT) {
+	return newPeerPairWithConfig(t, DefaultConfig())
+}
+
+// newPeerPairWithConfig returns a client host connected to a server DHT built from cfg, whose
+// mode it sets to server.
+func newPeerPairWithConfig(t testing.TB, cfg *Config) (host.Host, *DHT) {
 	listenAddr := libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/0")
 	client := newTestHost(t, listenAddr)
 	server := newTestHost(t, listenAddr)
 
-	cfg := DefaultConfig()
 	cfg.Mode = ModeOptServer
 	serverDHT, err := New(server, cfg)
+	require.NoError(t, err)
 
 	fillRoutingTable(t, serverDHT, 250)
 
@@ -83,6 +94,92 @@ func newPeerPair(t testing.TB) (host.Host, *DHT) {
 	require.NoError(t, err)
 
 	return client, serverDHT
+}
+
+// TestDHT_handleStream_log_attributes_per_message checks that the log lines for each message on a
+// stream carry that message's type and key and no earlier message's.
+func TestDHT_handleStream_log_attributes_per_message(t *testing.T) {
+	ctx := kadtest.CtxShort(t)
+
+	logs := newRecordingHandler()
+	cfg := DefaultConfig()
+	cfg.Logger = slog.New(logs)
+	client, serverDHT := newPeerPairWithConfig(t, cfg)
+
+	s, err := client.NewStream(ctx, serverDHT.host.ID(), serverDHT.cfg.ProtocolID)
+	require.NoError(t, err)
+	trw := newTestReadWriter(s)
+
+	reqs := []*pb.Message{
+		{Type: pb.Message_FIND_NODE, Key: []byte("first-key")},
+		{Type: pb.Message_PING},
+		{Type: pb.Message_GET_PROVIDERS, Key: []byte(newRandomContent(t).Hash())},
+	}
+	for _, req := range reqs {
+		require.NoError(t, trw.WriteMsg(req))
+		_, err := trw.ReadMsg()
+		require.NoError(t, err)
+	}
+
+	handled := logs.withMessage("handled message")
+	require.Len(t, handled, len(reqs))
+	for i, req := range reqs {
+		assert.Equal(t, []string{req.GetType().String()}, handled[i]["type"], "message %d", i)
+		assert.Equal(t, []string{base64.StdEncoding.EncodeToString(req.GetKey())}, handled[i]["key"], "message %d", i)
+	}
+}
+
+// recordingHandler is a slog handler that records the attributes of every record at every level,
+// including those added with WithAttrs.
+type recordingHandler struct {
+	mu      *sync.Mutex
+	records *[]recordedLog
+	attrs   []slog.Attr
+}
+
+type recordedLog struct {
+	msg   string
+	attrs map[string][]string
+}
+
+func newRecordingHandler() *recordingHandler {
+	return &recordingHandler{mu: &sync.Mutex{}, records: &[]recordedLog{}}
+}
+
+func (h *recordingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *recordingHandler) Handle(_ context.Context, r slog.Record) error {
+	rec := recordedLog{msg: r.Message, attrs: map[string][]string{}}
+	for _, a := range h.attrs {
+		rec.attrs[a.Key] = append(rec.attrs[a.Key], a.Value.String())
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		rec.attrs[a.Key] = append(rec.attrs[a.Key], a.Value.String())
+		return true
+	})
+	h.mu.Lock()
+	*h.records = append(*h.records, rec)
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *recordingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &recordingHandler{mu: h.mu, records: h.records, attrs: append(slices.Clone(h.attrs), attrs...)}
+}
+
+func (h *recordingHandler) WithGroup(string) slog.Handler { return h }
+
+// withMessage returns the attributes of the records logged with msg, in the order they were logged.
+func (h *recordingHandler) withMessage(msg string) []map[string][]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []map[string][]string
+	for _, r := range *h.records {
+		if r.msg == msg {
+			out = append(out, r.attrs)
+		}
+	}
+	return out
 }
 
 func TestDHT_handleStream_find_node(t *testing.T) {
