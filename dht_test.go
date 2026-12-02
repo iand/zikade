@@ -215,17 +215,12 @@ func goroutineIDs() map[string]bool {
 	return ids
 }
 
-// zikadeGoroutines returns the stacks of the goroutines that zikade started and that are running
-// code from this package outside its tests.
-//
-// Goroutines that xorbie's coordinator started are left out, since kad-rf-close-node-handlers
-// covers them.
+// zikadeGoroutines returns the stacks of the goroutines that are running code from this package
+// outside its tests.
 func zikadeGoroutines() map[string]string {
 	found := map[string]string{}
 	for id, stack := range goroutineStacks() {
-		if strings.Contains(stack, "github.com/probe-lab/zikade.") &&
-			!strings.Contains(stack, "_test.go") &&
-			!strings.Contains(stack, "github.com/iand/xorbie.") {
+		if strings.Contains(stack, "github.com/probe-lab/zikade.") && !strings.Contains(stack, "_test.go") {
 			found[id] = stack
 		}
 	}
