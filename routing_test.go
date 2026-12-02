@@ -433,6 +433,40 @@ func TestDHT_FindProvidersAsync_queries_other_peers(t *testing.T) {
 	kadtest.AssertClosed(t, ctx, out)
 }
 
+// TestDHT_FindProvidersAsync_unread_cancelled checks that cancelling the context of a provider
+// search whose caller reads nothing closes the output channel while a provider found on a remote
+// peer is waiting to be sent.
+func TestDHT_FindProvidersAsync_unread_cancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := kadtest.CtxBubble(t)
+
+		c := newRandomContent(t)
+
+		top := NewBubbleTopology(t)
+		d1 := top.AddServer(nil)
+		d2 := top.AddServer(nil)
+		top.Connect(ctx, d1, d2)
+
+		_, err := d2.backends[namespaceProviders].Store(ctx, string(c.Hash()), peer.AddrInfo{ID: newPeerID(t)})
+		require.NoError(t, err)
+
+		searchCtx, cancel := context.WithCancel(ctx)
+		out := d1.FindProvidersAsync(searchCtx, c, 0)
+
+		// the search is now waiting to send the provider to a caller that does not read it
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+
+		select {
+		case p, ok := <-out:
+			require.False(t, ok, "search was still waiting to send %s after cancellation", p.ID)
+		default:
+			t.Fatal("output channel was not closed after cancellation")
+		}
+	})
+}
+
 func TestDHT_FindProvidersAsync_respects_cancelled_context_for_local_query(t *testing.T) {
 	// Test strategy:
 	// We let d know about providersCount providers for the CID c

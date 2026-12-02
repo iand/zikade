@@ -212,7 +212,7 @@ func (d *DHT) findProvidersAsyncRoutine(ctx context.Context, c cid.Cid, count in
 	}
 
 	// handle node response
-	fn := func(ctx context.Context, id kadt.PeerID, resp *pb.Message, stats coordt.QueryStats) error {
+	fn := func(_ context.Context, id kadt.PeerID, resp *pb.Message, stats coordt.QueryStats) error {
 		// loop through all providers that the remote peer returned
 		for _, provider := range resp.ProviderAddrInfos() {
 
