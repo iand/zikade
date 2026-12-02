@@ -3,6 +3,7 @@ package zikade
 import (
 	"context"
 	"fmt"
+	"hash/maphash"
 
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/ipfs/boxo/ipns"
@@ -134,6 +135,7 @@ func NewBackendProvider(pstore peerstore.Peerstore, dstore ds.Datastore, cfg *Pr
 		namespace: namespaceProviders,
 		addrBook:  pstore,
 		datastore: dstore,
+		cacheSeed: maphash.MakeSeed(),
 	}
 
 	return p, nil

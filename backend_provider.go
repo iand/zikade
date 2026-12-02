@@ -5,10 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"log/slog"
-	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,8 +40,15 @@ type ProvidersBackend struct {
 	// when peers request a record and pruned during garbage collection.
 	// TODO: is that really so effective? The cache size is quite low either.
 	// A cached set is never modified, since callers of Fetch read it without a lock; Store
-	// replaces it with an extended copy.
+	// removes it.
 	cache *lru.Cache[string, *providerSet]
+
+	// cacheStripes orders the cache fills of Fetch against the removals of Store for the keys
+	// that hash to each stripe.
+	cacheStripes [cacheStripeCount]cacheStripe
+
+	// cacheSeed is the seed of the hash that picks a key's stripe.
+	cacheSeed maphash.Seed
 
 	// addrBook holds a reference to the peerstore's address book to store and
 	// fetch peer multiaddresses from (we don't save them in the datastore).
@@ -139,11 +145,6 @@ func (p *ProvidersBackend) Store(ctx context.Context, key string, value any) (an
 
 	cacheKey := newDatastoreKey(p.namespace, key).String()
 	dsKey := newDatastoreKey(p.namespace, key, string(addrInfo.ID))
-	if provs, ok := p.cache.Get(cacheKey); ok {
-		extended := provs.clone()
-		extended.addProvider(addrInfo, rec.expiry)
-		p.cache.Add(cacheKey, extended)
-	}
 
 	filtered := p.cfg.AddressFilter(addrInfo.Addrs)
 	p.addrBook.AddAddrs(addrInfo.ID, filtered, p.cfg.AddressTTL)
@@ -151,8 +152,6 @@ func (p *ProvidersBackend) Store(ctx context.Context, key string, value any) (an
 	_, found := p.gcSkip.LoadOrStore(dsKey.String(), struct{}{})
 
 	if err := p.datastore.Put(ctx, dsKey, rec.MarshalBinary()); err != nil {
-		p.cache.Remove(cacheKey)
-
 		// if we have just added the key to the collectGarbage skip list, delete it again
 		// if we have added it in a previous Store invocation, keep it around
 		if !found {
@@ -162,7 +161,25 @@ func (p *ProvidersBackend) Store(ctx context.Context, key string, value any) (an
 		return nil, fmt.Errorf("datastore put: %w", err)
 	}
 
+	s := p.cacheStripe(cacheKey)
+	s.mu.Lock()
+	s.stores++
+	p.cache.Remove(cacheKey)
+	s.mu.Unlock()
+
 	return addrInfo, nil
+}
+
+// cacheStripeCount is the number of stripes that the provider cache's keys are spread over.
+const cacheStripeCount = 256 // MAGIC
+
+type cacheStripe struct {
+	mu     sync.Mutex
+	stores uint64
+}
+
+func (p *ProvidersBackend) cacheStripe(cacheKey string) *cacheStripe {
+	return &p.cacheStripes[maphash.String(p.cacheSeed, cacheKey)%cacheStripeCount]
 }
 
 // Fetch implements the [Backend] interface. In the case of a [ProvidersBackend]
@@ -177,6 +194,11 @@ func (p *ProvidersBackend) Fetch(ctx context.Context, key string) (any, error) {
 		return cached, nil
 	}
 	p.trackCacheQuery(ctx, false)
+
+	s := p.cacheStripe(qKey.String())
+	s.mu.Lock()
+	storesBefore := s.stores
+	s.mu.Unlock()
 
 	q, err := p.datastore.Query(ctx, dsq.Query{Prefix: qKey.String()})
 	if err != nil {
@@ -231,9 +253,13 @@ func (p *ProvidersBackend) Fetch(ctx context.Context, key string) (any, error) {
 
 	if len(out.providers) == 0 {
 		return nil, ds.ErrNotFound
-	} else {
+	}
+
+	s.mu.Lock()
+	if s.stores == storesBefore {
 		p.cache.Add(qKey.String(), out)
 	}
+	s.mu.Unlock()
 
 	return out, nil
 }
@@ -456,14 +482,6 @@ func (ps *providerSet) addProvider(addrInfo peer.AddrInfo, t time.Time) {
 	}
 
 	ps.set[addrInfo.ID] = t
-}
-
-// clone returns a copy of the providerSet that shares no state with it.
-func (ps *providerSet) clone() *providerSet {
-	return &providerSet{
-		providers: slices.Clone(ps.providers),
-		set:       maps.Clone(ps.set),
-	}
 }
 
 // newDatastoreKey assembles a datastore for the given namespace and set of

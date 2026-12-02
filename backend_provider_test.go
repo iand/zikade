@@ -5,11 +5,13 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	ds "github.com/ipfs/go-datastore"
+	dsq "github.com/ipfs/go-datastore/query"
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/multiformats/go-multiaddr"
@@ -178,6 +180,116 @@ func TestProvidersBackend_Validate(t *testing.T) {
 	})
 }
 
+// TestProvidersBackend_concurrent_stores_cached checks that concurrent stores for a cached key all
+// appear in the next fetch.
+func TestProvidersBackend_concurrent_stores_cached(t *testing.T) {
+	ctx := context.Background()
+	b := newBackendProvider(t, nil)
+
+	key := string(newRandomContent(t).Hash())
+	want := []peer.ID{newPeerID(t)}
+
+	// the first store and fetch put the key in the cache
+	_, err := b.Store(ctx, key, peer.AddrInfo{ID: want[0]})
+	require.NoError(t, err)
+	_, err = b.Fetch(ctx, key)
+	require.NoError(t, err)
+
+	for range 49 {
+		want = append(want, newPeerID(t))
+	}
+
+	var wg sync.WaitGroup
+	for _, id := range want[1:] {
+		wg.Go(func() {
+			_, err := b.Store(ctx, key, peer.AddrInfo{ID: id})
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+
+	assert.ElementsMatch(t, want, fetchedProviders(t, b, key))
+}
+
+// TestProvidersBackend_store_during_fetch checks that a provider stored while a fetch is reading the
+// datastore appears in the next fetch.
+func TestProvidersBackend_store_during_fetch(t *testing.T) {
+	ctx := context.Background()
+
+	h := newTestHost(t, libp2p.NoListenAddrs)
+	t.Cleanup(func() { assert.NoError(t, h.Close()) })
+	inner, err := InMemoryDatastore()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, inner.Close()) })
+
+	dstore := &pausingDatastore{Datastore: inner, queried: make(chan struct{}), release: make(chan struct{})}
+	b, err := NewBackendProvider(h.Peerstore(), dstore, nil)
+	require.NoError(t, err)
+
+	key := string(newRandomContent(t).Hash())
+	first := peer.AddrInfo{ID: newPeerID(t)}
+	second := peer.AddrInfo{ID: newPeerID(t)}
+
+	_, err = b.Store(ctx, key, first)
+	require.NoError(t, err)
+
+	// the fetch reads the datastore, which holds only the first provider, then pauses
+	dstore.pause.Store(true)
+	fetched := make(chan error, 1)
+	go func() {
+		_, err := b.Fetch(ctx, key)
+		fetched <- err
+	}()
+	<-dstore.queried
+	dstore.pause.Store(false)
+
+	// the second provider is stored before the fetch finishes
+	_, err = b.Store(ctx, key, second)
+	require.NoError(t, err)
+	close(dstore.release)
+	require.NoError(t, <-fetched)
+
+	assert.ElementsMatch(t, []peer.ID{first.ID, second.ID}, fetchedProviders(t, b, key))
+}
+
+// pausingDatastore is a datastore whose queries, while pause is set, read their results and then
+// wait for release.
+type pausingDatastore struct {
+	ds.Datastore
+	pause   atomic.Bool
+	queried chan struct{}
+	release chan struct{}
+}
+
+func (p *pausingDatastore) Query(ctx context.Context, q dsq.Query) (dsq.Results, error) {
+	res, err := p.Datastore.Query(ctx, q)
+	if err != nil || !p.pause.Load() {
+		return res, err
+	}
+	entries, err := res.Rest()
+	if err != nil {
+		return nil, err
+	}
+	p.queried <- struct{}{}
+	<-p.release
+	return dsq.ResultsWithEntries(q, entries), nil
+}
+
+// fetchedProviders returns the ids of the providers that a fetch of key returns.
+func fetchedProviders(t *testing.T, b *ProvidersBackend, key string) []peer.ID {
+	t.Helper()
+	fetched, err := b.Fetch(context.Background(), key)
+	require.NoError(t, err)
+	set, ok := fetched.(*providerSet)
+	require.True(t, ok, "fetched value is %T, want *providerSet", fetched)
+
+	var ids []peer.ID
+	for _, p := range set.providers {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
 func TestProvidersBackend_Fetch_after_store_includes_new_provider(t *testing.T) {
 	ctx := context.Background()
 	b := newBackendProvider(t, nil)
@@ -196,7 +308,7 @@ func TestProvidersBackend_Fetch_after_store_includes_new_provider(t *testing.T) 
 	_, err = b.Store(ctx, key, second)
 	require.NoError(t, err)
 
-	// The second fetch is answered from the cache.
+	// The store removed the cached set, so the second fetch reads the datastore again.
 	fetched, err := b.Fetch(ctx, key)
 	require.NoError(t, err)
 
