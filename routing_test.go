@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/iand/xorbie"
 	"github.com/probe-lab/zikade/internal/kadtest"
 	"github.com/probe-lab/zikade/kadt"
 	"github.com/probe-lab/zikade/pb"
@@ -103,6 +104,22 @@ func TestDHT_FindPeer_not_found(t *testing.T) {
 
 	_, err := d1.FindPeer(ctx, d4.host.ID())
 	assert.Error(t, err)
+}
+
+// TestDHTFindPeerAfterClose checks that a lookup on a closed DHT fails at once with the
+// coordinator's closed error rather than waiting for its context to end.
+func TestDHTFindPeerAfterClose(t *testing.T) {
+	ctx := kadtest.CtxShort(t)
+
+	top := NewTopology(t)
+	d1 := top.AddServer(nil)
+	d2 := top.AddServer(nil)
+	top.ConnectChain(ctx, d1, d2)
+
+	require.NoError(t, d1.Close())
+
+	_, err := d1.FindPeer(ctx, newPeerID(t))
+	require.ErrorIs(t, err, xorbie.ErrClosed)
 }
 
 func TestDHT_FindPeer_already_connected(t *testing.T) {
