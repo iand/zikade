@@ -66,6 +66,10 @@ type DHT struct {
 	// can reprovide them.
 	provideKeys *providerKeystore
 
+	// ownProviders is the providers backend created by New, or nil when [Config.Backends] supplies
+	// the backends.
+	ownProviders *ProvidersBackend
+
 	// log is a convenience accessor to the logging instance. It gets the value
 	// of the logger field from the configuration.
 	log *slog.Logger
@@ -215,7 +219,26 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 	// consume these events asynchronously
 	d.goroutines.Go(func() { d.consumeNetworkEvents(d.sub) })
 
+	// provider garbage collection starts after the last step of New that can fail
+	if d.ownProviders != nil {
+		d.ownProviders.StartGarbageCollection()
+	}
+
 	return d, nil
+}
+
+// retainOwnProviderRecord reports whether p is this node and key is in the provide set.
+func (d *DHT) retainOwnProviderRecord(ctx context.Context, key string, p peer.ID) bool {
+	if p != d.host.ID() || d.provideKeys == nil {
+		return false
+	}
+
+	ok, err := d.provideKeys.Has(ctx, kadt.NewKey([]byte(key)))
+	if err != nil {
+		d.warnErr(err, "failed checking provide set, keeping own provider record")
+		return true
+	}
+	return ok
 }
 
 func (d *DHT) track() bool {
@@ -271,11 +294,13 @@ func (d *DHT) initAminoBackends() (map[string]Backend, error) {
 	pbeCfg.Logger = d.cfg.Logger
 	pbeCfg.AddressFilter = d.cfg.AddressFilter
 	pbeCfg.Tele = d.tele
+	pbeCfg.Retain = d.retainOwnProviderRecord
 
 	pbe, err := NewBackendProvider(d.host.Peerstore(), dstore, pbeCfg)
 	if err != nil {
 		return nil, fmt.Errorf("new provider backend: %w", err)
 	}
+	d.ownProviders = pbe
 
 	rbeCfg, err := DefaultRecordBackendConfig()
 	if err != nil {

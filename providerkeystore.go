@@ -57,6 +57,14 @@ func (ks *providerKeystore) Remove(ctx context.Context, k kadt.Key) error {
 	return nil
 }
 
+func (ks *providerKeystore) Has(ctx context.Context, k kadt.Key) (bool, error) {
+	ok, err := ks.dstore.Has(ctx, newDatastoreKey(namespaceProvideSet, string(k.MsgKey())))
+	if err != nil {
+		return false, fmt.Errorf("has provide set entry: %w", err)
+	}
+	return ok, nil
+}
+
 func (ks *providerKeystore) KeysUnder(prefix bitstr.Key) iter.Seq[kadt.Key] {
 	return ks.index.KeysUnder(prefix)
 }

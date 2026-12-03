@@ -107,6 +107,10 @@ type ProvidersBackendConfig struct {
 	// If you're manually configuring this backend, make sure to align the
 	// filter with the one configured in [Config.AddressFilter].
 	AddressFilter AddressFilter
+
+	// Retain, when set, reports whether an expired record for the binary multihash key and
+	// provider p is kept.
+	Retain func(ctx context.Context, key string, p peer.ID) bool
 }
 
 // DefaultProviderBackendConfig returns a default [ProvidersBackend]
@@ -228,23 +232,23 @@ func (p *ProvidersBackend) Fetch(ctx context.Context, key string) (any, error) {
 			p.log.LogAttrs(ctx, slog.LevelWarn, "Fetch provider record unmarshalling failed", slog.String("key", e.Key), slog.String("err", err.Error()))
 			p.delete(ctx, ds.RawKey(e.Key))
 			continue
-		} else if now.Sub(rec.expiry) > p.cfg.ProvideValidity {
-			// record is expired
-			p.delete(ctx, ds.RawKey(e.Key))
-			continue
 		}
 
-		idx := strings.LastIndex(e.Key, "/")
-		binPeerID, err := base32.RawStdEncoding.DecodeString(e.Key[idx+1:])
+		_, pid, err := splitProviderKey(e.Key)
 		if err != nil {
 			p.log.LogAttrs(ctx, slog.LevelWarn, "base32 key decoding error", slog.String("key", e.Key), slog.String("err", err.Error()))
 			p.delete(ctx, ds.RawKey(e.Key))
 			continue
 		}
 
-		maddrs := p.addrBook.Addrs(peer.ID(binPeerID))
+		if p.expired(ctx, now, rec, key, pid) {
+			p.delete(ctx, ds.RawKey(e.Key))
+			continue
+		}
+
+		maddrs := p.addrBook.Addrs(pid)
 		addrInfo := peer.AddrInfo{
-			ID:    peer.ID(binPeerID),
+			ID:    pid,
 			Addrs: p.cfg.AddressFilter(maddrs),
 		}
 
@@ -402,17 +406,52 @@ func (p *ProvidersBackend) collectGarbage(ctx context.Context) {
 		}
 
 		rec := expiryRecord{}
-		now := time.Now()
 		if err = rec.UnmarshalBinary(e.Value); err != nil {
 			p.log.LogAttrs(ctx, slog.LevelWarn, "Garbage collection provider record unmarshalling failed", slog.String("key", e.Key), slog.String("err", err.Error()))
 			p.delete(ctx, ds.RawKey(e.Key))
-		} else if now.Sub(rec.expiry) <= p.cfg.ProvideValidity {
 			continue
 		}
 
-		// record expired -> garbage collect
-		p.delete(ctx, ds.RawKey(e.Key))
+		key, pid, err := splitProviderKey(e.Key)
+		if err != nil {
+			p.log.LogAttrs(ctx, slog.LevelWarn, "Garbage collection provider key decoding failed", slog.String("key", e.Key), slog.String("err", err.Error()))
+			p.delete(ctx, ds.RawKey(e.Key))
+			continue
+		}
+
+		if p.expired(ctx, time.Now(), rec, key, pid) {
+			p.delete(ctx, ds.RawKey(e.Key))
+		}
 	}
+}
+
+// expired reports whether rec, held for key and pid, is past ProvideValidity and not kept by Retain.
+func (p *ProvidersBackend) expired(ctx context.Context, now time.Time, rec expiryRecord, key string, pid peer.ID) bool {
+	if now.Sub(rec.expiry) <= p.cfg.ProvideValidity {
+		return false
+	}
+	return p.cfg.Retain == nil || !p.cfg.Retain(ctx, key, pid)
+}
+
+// splitProviderKey returns the binary multihash key and provider id from a datastore key of the
+// form /namespace/base32(key)/base32(peer id).
+func splitProviderKey(dsKey string) (string, peer.ID, error) {
+	parts := strings.Split(strings.TrimPrefix(dsKey, "/"), "/")
+	if len(parts) != 3 {
+		return "", "", fmt.Errorf("provider record key has %d parts, want 3", len(parts))
+	}
+
+	key, err := base32.RawStdEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", "", fmt.Errorf("decode key: %w", err)
+	}
+
+	pid, err := base32.RawStdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", "", fmt.Errorf("decode peer id: %w", err)
+	}
+
+	return string(key), peer.ID(pid), nil
 }
 
 // trackCacheQuery updates the prometheus metrics about cache hit/miss performance

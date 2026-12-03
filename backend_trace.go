@@ -2,6 +2,7 @@ package zikade
 
 import (
 	"context"
+	"io"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -25,6 +26,14 @@ func traceWrapBackend(namespace string, backend Backend, tracer trace.Tracer) Ba
 		backend:   backend,
 		tracer:    tracer,
 	}
+}
+
+// Close closes the wrapped backend if it implements [io.Closer].
+func (t *tracedBackend) Close() error {
+	if c, ok := t.backend.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
 }
 
 // Store implements the [Backend] interface, forwards the call to the wrapped
