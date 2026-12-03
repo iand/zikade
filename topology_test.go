@@ -96,7 +96,7 @@ func (t *Topology) AddServer(cfg *Config) *DHT {
 	require.NoError(t.tb, err)
 
 	rn := xorbie.NewBufferedRoutingNotifier[kadt.Key, kadt.PeerID]()
-	d.kad.SetRoutingNotifier(rn)
+	d.routingNotifier.setNext(rn)
 
 	t.tb.Cleanup(func() {
 		if err = d.Close(); err != nil {
@@ -131,7 +131,7 @@ func (t *Topology) AddClient(cfg *Config) *DHT {
 	require.NoError(t.tb, err)
 
 	rn := xorbie.NewBufferedRoutingNotifier[kadt.Key, kadt.PeerID]()
-	d.kad.SetRoutingNotifier(rn)
+	d.routingNotifier.setNext(rn)
 
 	t.tb.Cleanup(func() {
 		if err = d.Close(); err != nil {

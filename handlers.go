@@ -280,9 +280,13 @@ func (d *DHT) closerPeers(ctx context.Context, remote peer.ID, target kadt.Key) 
 			continue
 		}
 
-		// extract peer information from peer store and only add it to the
-		// final list if we know any addresses of that peer.
+		// extract peer information from peer store, falling back to the routing
+		// table's copy, and only add it to the final list if we know any
+		// addresses of that peer.
 		addrInfo := d.host.Peerstore().PeerInfo(pid)
+		if len(addrInfo.Addrs) == 0 {
+			addrInfo.Addrs = d.routingAddrs.get(pid)
+		}
 		if len(addrInfo.Addrs) == 0 {
 			continue
 		}

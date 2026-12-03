@@ -49,6 +49,12 @@ type DHT struct {
 	// router sends the coordinator's requests and those passed to SendMessage.
 	router *router
 
+	// routingAddrs holds the addresses of routing table peers, kept in step by routingNotifier.
+	routingAddrs *routingAddrs
+
+	// routingNotifier receives the coordinator's routing notifications.
+	routingNotifier *routingNotifier
+
 	// rt holds a reference to the routing table implementation. This can be
 	// configured via the Config struct.
 	rt routing.RoutingTableCpl[kadt.Key, kadt.PeerID]
@@ -189,15 +195,19 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 
 	coordCfg.Network.Logger = cfg.Logger.With("behaviour", "network")
 
+	d.routingAddrs = newRoutingAddrs()
 	d.router = &router{
 		host:       h,
 		protocolID: cfg.ProtocolID,
 		tele:       d.tele,
+		addrs:      d.routingAddrs,
 	}
 	d.kad, err = xorbie.NewCoordinator(kadt.PeerID(d.host.ID()), d.router, d.rt, coordCfg)
 	if err != nil {
 		return nil, fmt.Errorf("new coordinator: %w", err)
 	}
+	d.routingNotifier = &routingNotifier{addrs: d.routingAddrs, book: h.Peerstore()}
+	d.kad.SetRoutingNotifier(d.routingNotifier)
 
 	// determine mode to start in
 	switch cfg.Mode {
