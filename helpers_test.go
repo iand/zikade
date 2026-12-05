@@ -50,18 +50,29 @@ func newTestDHT(t testing.TB) *DHT {
 // so without a final sleep on fake time the goroutine never exits and synctest.Test reports a
 // deadlock. Cleanup functions run last-registered-first, so registering the sleep before the
 // DHT exists puts it after the close.
+//
+// The host has no transports, so a dial fails at once. A dial over a real socket can block on
+// a read that fake time cannot interrupt, which stops the bubble from becoming idle.
 func newBubbleDHTWithConfig(t testing.TB, cfg *Config) *DHT {
 	t.Helper()
 
 	t.Cleanup(func() { time.Sleep(2 * time.Second) })
 
-	return newTestDHTWithConfig(t, cfg)
+	h, err := libp2p.New(libp2p.NoListenAddrs, libp2p.NoTransports)
+	require.NoError(t, err)
+
+	return newTestDHTOnHost(t, h, cfg)
 }
 
 func newTestDHTWithConfig(t testing.TB, cfg *Config) *DHT {
 	t.Helper()
 
-	h := newTestHost(t, libp2p.NoListenAddrs)
+	return newTestDHTOnHost(t, newTestHost(t, libp2p.NoListenAddrs), cfg)
+}
+
+// newTestDHTOnHost returns a DHT built from cfg on h, and closes both when the test ends.
+func newTestDHTOnHost(t testing.TB, h host.Host, cfg *Config) *DHT {
+	t.Helper()
 
 	d, err := New(h, cfg)
 	require.NoError(t, err)

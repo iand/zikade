@@ -24,6 +24,7 @@ import (
 
 func TestNew(t *testing.T) {
 	h := newTestHost(t, libp2p.NoListenAddrs)
+	t.Cleanup(func() { _ = h.Close() })
 
 	tests := []struct {
 		name        string
@@ -64,12 +65,14 @@ func TestNew(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = d.Close() })
 
 			got, err := New(h, tt.cfgBuilder(c))
 			if (err != nil) != tt.wantErr {
 				t.Errorf("New() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
+			t.Cleanup(func() { _ = got.Close() })
 
 			want := tt.wantBuilder(d)
 
