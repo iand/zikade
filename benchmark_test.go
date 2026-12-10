@@ -128,7 +128,15 @@ func BenchmarkRouterSendMessage(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	rtr := &router{host: client, protocolID: ProtocolIPFS, tele: tele}
+	cfg := DefaultConfig()
+	rtr := &router{
+		host:          client,
+		protocolID:    ProtocolIPFS,
+		tele:          tele,
+		addrs:         newRoutingAddrs(),
+		closerAddrTTL: cfg.CloserPeersAddrTTL,
+		addrFilter:    cfg.AddressFilter,
+	}
 	to := kadt.PeerID(server.ID())
 	req := &pb.Message{Type: pb.Message_FIND_NODE, Key: []byte(newPeerID(b))}
 	ctx := context.Background()
