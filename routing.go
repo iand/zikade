@@ -64,7 +64,7 @@ func (d *DHT) FindPeerProgress(ctx context.Context, id peer.ID, onVisit func(nod
 		return nil
 	}
 
-	_, _, err := d.kad.QueryClosest(ctx, kadt.PeerID(id).Key(), fn, 20)
+	_, _, err := d.kad.QueryClosest(ctx, kadt.PeerID(id).Key(), fn, d.cfg.BucketSize)
 	if err != nil {
 		return peer.AddrInfo{}, fmt.Errorf("failed to run query: %w", err)
 	}
@@ -78,8 +78,9 @@ func (d *DHT) FindPeerProgress(ctx context.Context, id peer.ID, onVisit func(nod
 
 // Provide announces the given content and adds it to the reprovide set.
 func (d *DHT) Provide(ctx context.Context, c cid.Cid, brdcst bool) error {
-	if !c.Defined() {
-		return fmt.Errorf("invalid cid: undefined")
+	b, err := d.providersBackendFor(c)
+	if err != nil {
+		return err
 	}
 
 	if d.provideKeys != nil {
@@ -88,29 +89,37 @@ func (d *DHT) Provide(ctx context.Context, c cid.Cid, brdcst bool) error {
 		}
 	}
 
-	return d.provideOnce(ctx, c, brdcst)
+	return d.provideOnce(ctx, b, c, brdcst)
 }
 
 // ProvideOnce announces the given content without adding it to the reprovide set.
 func (d *DHT) ProvideOnce(ctx context.Context, c cid.Cid, brdcst bool) error {
-	return d.provideOnce(ctx, c, brdcst)
+	b, err := d.providersBackendFor(c)
+	if err != nil {
+		return err
+	}
+
+	return d.provideOnce(ctx, b, c, brdcst)
 }
 
-func (d *DHT) provideOnce(ctx context.Context, c cid.Cid, brdcst bool) error {
-	ctx, span := d.tele.Tracer.Start(ctx, "DHT.Provide", otel.WithAttributes(attribute.String("cid", c.String())))
-	defer span.End()
-
-	// verify if this DHT supports provider records by checking if a "providers"
-	// backend is registered.
+// providersBackendFor returns the providers backend, or an error when the DHT has none or c is
+// undefined.
+func (d *DHT) providersBackendFor(c cid.Cid) (Backend, error) {
 	b, found := d.backends[namespaceProviders]
 	if !found {
-		return routing.ErrNotSupported
+		return nil, routing.ErrNotSupported
 	}
 
-	// verify that it's "defined" CID (not empty)
 	if !c.Defined() {
-		return fmt.Errorf("invalid cid: undefined")
+		return nil, fmt.Errorf("invalid cid: undefined")
 	}
+
+	return b, nil
+}
+
+func (d *DHT) provideOnce(ctx context.Context, b Backend, c cid.Cid, brdcst bool) error {
+	ctx, span := d.tele.Tracer.Start(ctx, "DHT.Provide", otel.WithAttributes(attribute.String("cid", c.String())))
+	defer span.End()
 
 	// store ourselves as one provider for that CID
 	_, err := b.Store(ctx, string(c.Hash()), peer.AddrInfo{ID: d.host.ID()})

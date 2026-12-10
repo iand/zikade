@@ -244,6 +244,50 @@ func TestDHT_Provide_no_providers_backend_registered(t *testing.T) {
 	assert.ErrorIs(t, err, routing.ErrNotSupported)
 }
 
+// TestDHT_Provide_without_providers_backend_leaves_provide_set_empty checks that a DHT without a
+// providers backend refuses to provide and does not record the key for reproviding.
+func TestDHT_Provide_without_providers_backend_leaves_provide_set_empty(t *testing.T) {
+	testCases := []struct {
+		name    string
+		provide func(d *DHT, ctx context.Context, c cid.Cid) error
+	}{
+		{
+			name:    "Provide",
+			provide: func(d *DHT, ctx context.Context, c cid.Cid) error { return d.Provide(ctx, c, true) },
+		},
+		{
+			name:    "ProvideOnce",
+			provide: func(d *DHT, ctx context.Context, c cid.Cid) error { return d.ProvideOnce(ctx, c, true) },
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := kadtest.CtxShort(t)
+			d := newTestDHT(t)
+			require.NotNil(t, d.provideKeys)
+
+			delete(d.backends, namespaceProviders)
+			c := newRandomContent(t)
+
+			err := tc.provide(d, ctx, c)
+			require.ErrorIs(t, err, routing.ErrNotSupported)
+
+			has, err := d.provideKeys.Has(ctx, kadt.NewKey(c.Hash()))
+			require.NoError(t, err)
+			assert.False(t, has, "the key was added to the provide set")
+		})
+	}
+}
+
+func TestDHT_ProvideOnce_undefined_cid(t *testing.T) {
+	ctx := kadtest.CtxShort(t)
+	d := newTestDHT(t)
+
+	err := d.ProvideOnce(ctx, cid.Cid{}, true)
+	assert.ErrorContains(t, err, "invalid cid")
+}
+
 func TestDHT_Provide_undefined_cid(t *testing.T) {
 	ctx := kadtest.CtxShort(t)
 	d := newTestDHT(t)
