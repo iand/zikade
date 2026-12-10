@@ -1242,6 +1242,37 @@ func TestDHT_handleGetValue_unknown_backend(t *testing.T) {
 	assert.ErrorContains(t, err, "unsupported record type")
 }
 
+// fixedBackend is a Backend whose Fetch returns the same value for every key.
+type fixedBackend struct {
+	value any
+}
+
+func (b fixedBackend) Store(ctx context.Context, key string, value any) (any, error) {
+	return value, nil
+}
+
+func (b fixedBackend) Fetch(ctx context.Context, key string) (any, error) {
+	return b.value, nil
+}
+
+func (b fixedBackend) Validate(ctx context.Context, key string, values ...any) (int, error) {
+	return 0, nil
+}
+
+func TestDHT_handleGetValue_unexpected_value_type(t *testing.T) {
+	d := newTestDHT(t)
+	d.backends["fixed"] = fixedBackend{value: "not a record"}
+
+	req := &pb.Message{
+		Type: pb.Message_GET_VALUE,
+		Key:  []byte("/fixed/record-key"),
+	}
+
+	resp, err := d.handleGetValue(context.Background(), newPeerID(t), req)
+	assert.Nil(t, resp)
+	assert.EqualError(t, err, "expected *recpb.Record or *providerSet value type, got: string")
+}
+
 func TestDHT_handleGetValue_supports_providers(t *testing.T) {
 	ctx := context.Background()
 	d := newTestDHT(t)

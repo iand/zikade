@@ -20,6 +20,7 @@ import (
 	"github.com/multiformats/go-base32"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/probe-lab/zikade/pb"
 	"github.com/probe-lab/zikade/tele"
 )
 
@@ -521,6 +522,15 @@ func (ps *providerSet) addProvider(addrInfo peer.AddrInfo, t time.Time) {
 	}
 
 	ps.set[addrInfo.ID] = t
+}
+
+// toPB returns the providers in the set as protobuf peer messages.
+func (ps *providerSet) toPB() []*pb.Message_Peer {
+	peers := make([]*pb.Message_Peer, len(ps.providers))
+	for i, p := range ps.providers {
+		peers[i] = pb.FromAddrInfo(p)
+	}
+	return peers
 }
 
 // newDatastoreKey assembles a datastore for the given namespace and set of

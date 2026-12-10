@@ -74,16 +74,7 @@ func (m *Message) ProviderAddrInfos() []peer.AddrInfo {
 	if m == nil {
 		return nil
 	}
-
-	addrInfos := make([]peer.AddrInfo, 0, len(m.ProviderPeers))
-	for _, p := range m.ProviderPeers {
-		addrInfos = append(addrInfos, peer.AddrInfo{
-			ID:    peer.ID(p.Id),
-			Addrs: p.Addresses(),
-		})
-	}
-
-	return addrInfos
+	return addrInfos(m.ProviderPeers)
 }
 
 // CloserPeersAddrInfos returns the peer.AddrInfo's of the closer peers in this
@@ -92,16 +83,18 @@ func (m *Message) CloserPeersAddrInfos() []peer.AddrInfo {
 	if m == nil {
 		return nil
 	}
+	return addrInfos(m.CloserPeers)
+}
 
-	addrInfos := make([]peer.AddrInfo, 0, len(m.CloserPeers))
-	for _, p := range m.CloserPeers {
-		addrInfos = append(addrInfos, peer.AddrInfo{
+func addrInfos(peers []*Message_Peer) []peer.AddrInfo {
+	infos := make([]peer.AddrInfo, 0, len(peers))
+	for _, p := range peers {
+		infos = append(infos, peer.AddrInfo{
 			ID:    peer.ID(p.Id),
 			Addrs: p.Addresses(),
 		})
 	}
-
-	return addrInfos
+	return infos
 }
 
 func (m *Message) CloserNodes() []kadt.PeerID {

@@ -66,10 +66,6 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 		return nil, err
 	}
 
-	var cancel context.CancelFunc
-	ctx, cancel = context.WithCancel(ctx)
-	defer cancel()
-
 	var s network.Stream
 	s, err = r.host.NewStream(ctx, peer.ID(to), r.protocolID)
 	if err != nil {
@@ -118,13 +114,13 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 	protoResp := pb.Message{}
 	if err = proto.Unmarshal(data, &protoResp); err != nil {
 		r.tele.SentRequestErrors.Add(ctx, 1)
-		return nil, err
+		return nil, fmt.Errorf("unmarshal message: %w", err)
 	}
 	r.tele.OutboundRequestLatency.Record(ctx, float64(time.Since(start))/float64(time.Millisecond))
 	r.confirmAddrs(peer.ID(to))
 
 	for _, info := range protoResp.CloserPeersAddrInfos() {
-		_ = r.addToPeerStore(ctx, info, r.closerAddrTTL)
+		r.addToPeerStore(info, r.closerAddrTTL)
 	}
 
 	return &protoResp, err
@@ -164,17 +160,16 @@ func (r *router) confirmAddrs(p peer.ID) {
 	r.addrs.update(p, r.host.Peerstore().Addrs(p))
 }
 
-func (r *router) addToPeerStore(ctx context.Context, ai peer.AddrInfo, ttl time.Duration) error {
+func (r *router) addToPeerStore(ai peer.AddrInfo, ttl time.Duration) {
 	// Don't add addresses for self or our connected peers. We have better ones.
 	if ai.ID == r.host.ID() || r.host.Network().Connectedness(ai.ID) == network.Connected {
-		return nil
+		return
 	}
 
 	addrs := r.addrFilter(ai.Addrs)
 	if len(addrs) == 0 {
-		return nil
+		return
 	}
 
 	r.host.Peerstore().AddAddrs(ai.ID, addrs, ttl)
-	return nil
 }

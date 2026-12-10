@@ -18,6 +18,9 @@ import (
 	"github.com/probe-lab/zikade/pb"
 )
 
+// maxKeySize is the largest key, in bytes, that the provider handlers accept.
+const maxKeySize = 80
+
 // handleFindPeer handles FIND_NODE requests from remote peers.
 func (d *DHT) handleFindPeer(ctx context.Context, remote peer.ID, req *pb.Message) (*pb.Message, error) {
 	if len(req.GetKey()) == 0 {
@@ -160,21 +163,17 @@ func (d *DHT) handleGetValue(ctx context.Context, remote peer.ID, req *pb.Messag
 
 	pset, ok := fetched.(*providerSet)
 	if ok {
-		resp.ProviderPeers = make([]*pb.Message_Peer, len(pset.providers))
-		for i, p := range pset.providers {
-			resp.ProviderPeers[i] = pb.FromAddrInfo(p)
-		}
-
+		resp.ProviderPeers = pset.toPB()
 		return resp, nil
 	}
 
-	return nil, fmt.Errorf("expected *recpb.Record or *providerSet value type, got: %T", pset)
+	return nil, fmt.Errorf("expected *recpb.Record or *providerSet value type, got: %T", fetched)
 }
 
 // handleAddProvider handles ADD_PROVIDER RPCs from remote peers.
 func (d *DHT) handleAddProvider(ctx context.Context, remote peer.ID, req *pb.Message) (*pb.Message, error) {
 	k := string(req.GetKey())
-	if len(k) > 80 {
+	if len(k) > maxKeySize {
 		return nil, fmt.Errorf("key size too large")
 	} else if len(k) == 0 {
 		return nil, fmt.Errorf("key is empty")
@@ -213,7 +212,7 @@ func (d *DHT) handleAddProvider(ctx context.Context, remote peer.ID, req *pb.Mes
 // handleGetProviders handles GET_PROVIDERS RPCs from remote peers.
 func (d *DHT) handleGetProviders(ctx context.Context, remote peer.ID, req *pb.Message) (*pb.Message, error) {
 	k := req.GetKey()
-	if len(k) > 80 {
+	if len(k) > maxKeySize {
 		return nil, fmt.Errorf("handleGetProviders key size too large")
 	} else if len(k) == 0 {
 		return nil, fmt.Errorf("handleGetProviders key is empty")
@@ -243,12 +242,7 @@ func (d *DHT) handleGetProviders(ctx context.Context, remote peer.ID, req *pb.Me
 		return nil, fmt.Errorf("expected *providerSet value type, got: %T", fetched)
 	}
 
-	pbProviders := make([]*pb.Message_Peer, len(pset.providers))
-	for i, p := range pset.providers {
-		pbProviders[i] = pb.FromAddrInfo(p)
-	}
-
-	resp.ProviderPeers = pbProviders
+	resp.ProviderPeers = pset.toPB()
 
 	return resp, nil
 }
