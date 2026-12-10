@@ -37,6 +37,9 @@ type router struct {
 
 	// addrs holds the addresses of routing table peers, used when the peerstore has none.
 	addrs *routingAddrs
+
+	// closerAddrTTL is the peerstore TTL given to addresses of peers named in a reply's closer peers.
+	closerAddrTTL time.Duration
 }
 
 var _ coordt.Router[kadt.Key, kadt.PeerID, *pb.Message] = (*router)(nil)
@@ -118,7 +121,7 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 	r.confirmAddrs(peer.ID(to))
 
 	for _, info := range protoResp.CloserPeersAddrInfos() {
-		_ = r.addToPeerStore(ctx, info, time.Hour) // TODO: replace hard coded time.Hour with config
+		_ = r.addToPeerStore(ctx, info, r.closerAddrTTL)
 	}
 
 	return &protoResp, err

@@ -197,10 +197,11 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 
 	d.routingAddrs = newRoutingAddrs()
 	d.router = &router{
-		host:       h,
-		protocolID: cfg.ProtocolID,
-		tele:       d.tele,
-		addrs:      d.routingAddrs,
+		host:          h,
+		protocolID:    cfg.ProtocolID,
+		tele:          d.tele,
+		addrs:         d.routingAddrs,
+		closerAddrTTL: cfg.CloserPeersAddrTTL,
 	}
 	d.kad, err = xorbie.NewCoordinator(kadt.PeerID(d.host.ID()), d.router, d.rt, coordCfg)
 	if err != nil {

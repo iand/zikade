@@ -10,6 +10,7 @@ import (
 	"github.com/ipfs/go-libdht/kad/triert"
 	logging "github.com/ipfs/go-log/v2"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
@@ -168,6 +169,11 @@ type Config struct {
 	// we have successfully read a message from the stream.
 	TimeoutStreamIdle time.Duration
 
+	// CloserPeersAddrTTL is how long the peerstore holds the addresses of peers named in the
+	// closer peers of a reply. These addresses are unauthenticated, so the TTL only needs to
+	// cover the dials made by the lookup that received them.
+	CloserPeersAddrTTL time.Duration
+
 	// AddressFilter is used to filter the addresses we put into the peer store and
 	// also fetch from the peer store and serve to other peers. It is mainly
 	// used to filter out private addresses.
@@ -214,6 +220,7 @@ func DefaultConfig() *Config {
 		Datastore:                  nil,
 		Logger:                     slog.New(zapslog.NewHandler(logging.Logger("dht").Desugar().Core())),
 		TimeoutStreamIdle:          time.Minute, // MAGIC
+		CloserPeersAddrTTL:         peerstore.TempAddrTTL,
 		AddressFilter:              AddrFilterPrivate,
 		MeterProvider:              otel.GetMeterProvider(),
 		TracerProvider:             otel.GetTracerProvider(),
@@ -323,6 +330,13 @@ func (c *Config) Validate() error {
 		return &ConfigurationError{
 			Component: "Config",
 			Err:       fmt.Errorf("stream idle timeout must be a positive duration"),
+		}
+	}
+
+	if c.CloserPeersAddrTTL <= 0 {
+		return &ConfigurationError{
+			Component: "Config",
+			Err:       fmt.Errorf("closer peers address TTL must be a positive duration"),
 		}
 	}
 

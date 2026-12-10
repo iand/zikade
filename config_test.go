@@ -60,6 +60,18 @@ func TestConfig_Validate(t *testing.T) {
 		assert.Error(t, cfg.Validate())
 	})
 
+	t.Run("0 closer peers address TTL", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.CloserPeersAddrTTL = time.Duration(0)
+		assert.Error(t, cfg.Validate())
+	})
+
+	t.Run("negative closer peers address TTL", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.CloserPeersAddrTTL = time.Duration(-1)
+		assert.Error(t, cfg.Validate())
+	})
+
 	t.Run("incompatible backends with ipfs protocol", func(t *testing.T) {
 		// When we're using the IPFS protocol, we always require support
 		// for ipns, pk, and provider records.
