@@ -12,6 +12,8 @@ import (
 
 	"github.com/libp2p/go-libp2p"
 	record "github.com/libp2p/go-libp2p-record"
+	"github.com/libp2p/go-libp2p/core/event"
+	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
@@ -214,6 +216,84 @@ func TestDHT_Close_waits_for_goroutines(t *testing.T) {
 		if !before[id] {
 			t.Errorf("goroutine running DHT code remains after Close:\n%s", stack)
 		}
+	}
+}
+
+// refusingBus is an [event.Bus] whose Subscribe always fails.
+type refusingBus struct {
+	event.Bus
+}
+
+func (refusingBus) Subscribe(any, ...event.SubscriptionOpt) (event.Subscription, error) {
+	return nil, errors.New("subscription refused")
+}
+
+// refusingHost is a [host.Host] whose event bus refuses subscriptions, which makes [New] fail
+// after it has created the coordinator.
+type refusingHost struct {
+	host.Host
+}
+
+func (h refusingHost) EventBus() event.Bus {
+	return refusingBus{Bus: h.Host.EventBus()}
+}
+
+// TestNew_failure_releases_resources checks that a New that fails after creating the
+// coordinator leaves no goroutine running, removes its stream handler and leaves supplied
+// backends open.
+func TestNew_failure_releases_resources(t *testing.T) {
+	testCases := []struct {
+		name     string
+		supplied bool // the config supplies the backends
+	}{
+		{name: "default backends", supplied: false},
+		{name: "supplied backends", supplied: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTestHost(t, libp2p.NoListenAddrs)
+			t.Cleanup(func() { h.Close() })
+
+			cfg := DefaultConfig()
+			cfg.Logger = devnull
+			cfg.Mode = ModeOptServer
+			cfg.BootstrapMinimumPopulation = 0
+
+			supplied := &closingBackend{}
+			if tc.supplied {
+				cfg.ProtocolID = ProtocolFilecoin
+				cfg.Backends = map[string]Backend{namespaceProviders: supplied}
+			}
+
+			before := goroutineIDs()
+
+			d, err := New(refusingHost{Host: h}, cfg)
+			require.ErrorContains(t, err, "subscription refused")
+			require.Nil(t, d)
+
+			// the in-memory datastore's pool goroutine waits up to a second before it exits, and
+			// goroutines the host starts for itself, such as identify's, belong to the host
+			var remaining []string
+			for range 100 {
+				remaining = remaining[:0]
+				for id, stack := range goroutineStacks() {
+					if !before[id] && !strings.Contains(stack, "github.com/libp2p/go-libp2p/p2p/") {
+						remaining = append(remaining, stack)
+					}
+				}
+				if len(remaining) == 0 {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			for _, stack := range remaining {
+				t.Errorf("goroutine started by New remains after it failed:\n%s", stack)
+			}
+
+			assert.NotContains(t, h.Mux().Protocols(), cfg.ProtocolID)
+			assert.False(t, supplied.closed, "a supplied backend was closed")
+		})
 	}
 }
 

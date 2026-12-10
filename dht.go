@@ -104,9 +104,7 @@ type DHT struct {
 
 // New constructs a new [DHT] for the given underlying host and with the given
 // configuration. Use [DefaultConfig] to construct a configuration.
-func New(h host.Host, cfg *Config) (*DHT, error) {
-	var err error
-
+func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	} else if err = cfg.Validate(); err != nil {
@@ -119,6 +117,11 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 		log:  cfg.Logger,
 	}
 	d.lifetime, d.cancelLifetime = context.WithCancel(context.Background())
+	defer func() {
+		if err != nil {
+			d.closeFailedNew()
+		}
+	}()
 
 	nid := kadt.PeerID(d.host.ID())
 
@@ -338,6 +341,15 @@ func (d *DHT) initAminoBackends() (map[string]Backend, error) {
 	}, nil
 }
 
+// closeFailedNew releases what a failed [New] created and leaves the backends supplied in
+// [Config.Backends] open for the caller.
+func (d *DHT) closeFailedNew() {
+	if len(d.cfg.Backends) != 0 {
+		d.backends = nil
+	}
+	_ = d.Close()
+}
+
 // Close stops the DHT, waits for its goroutines to exit and releases its resources.
 func (d *DHT) Close() error {
 	d.stopMu.Lock()
@@ -351,8 +363,10 @@ func (d *DHT) Close() error {
 	d.host.RemoveStreamHandler(d.cfg.ProtocolID)
 	d.modeMu.Unlock()
 
-	if err := d.sub.Close(); err != nil {
-		d.debugErr(err, "failed closing event bus subscription")
+	if d.sub != nil {
+		if err := d.sub.Close(); err != nil {
+			d.debugErr(err, "failed closing event bus subscription")
+		}
 	}
 
 	// kill all active streams using the DHT protocol.
@@ -369,8 +383,10 @@ func (d *DHT) Close() error {
 	}
 
 	d.cancelLifetime()
-	if err := d.kad.Close(); err != nil {
-		d.debugErr(err, "failed closing coordinator")
+	if d.kad != nil {
+		if err := d.kad.Close(); err != nil {
+			d.debugErr(err, "failed closing coordinator")
+		}
 	}
 
 	d.goroutines.Wait()
