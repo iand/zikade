@@ -405,6 +405,29 @@ func TestDHT_handleFindPeer_request_for_known_but_far_peer(t *testing.T) {
 	assert.Len(t, resp.ProviderPeers, 0)
 }
 
+func TestDHT_handleFindPeer_request_for_requester(t *testing.T) {
+	// the Amino specification requires the target in the response when its addresses are
+	// known, even when the target is the requester
+	d := newTestDHT(t)
+
+	requester := newPeerID(t)
+	a, err := ma.NewMultiaddr("/ip4/127.0.0.1/tcp/2000")
+	require.NoError(t, err)
+	d.host.Peerstore().AddAddr(requester, a, time.Hour)
+
+	req := &pb.Message{
+		Type: pb.Message_FIND_NODE,
+		Key:  []byte(requester),
+	}
+
+	resp, err := d.handleFindPeer(context.Background(), requester, req)
+	require.NoError(t, err)
+
+	require.Len(t, resp.CloserPeers, 1)
+	assert.Equal(t, requester, peer.ID(resp.CloserPeers[0].Id))
+	assert.Len(t, resp.CloserPeers[0].Addrs, 1)
+}
+
 func TestDHT_handlePing(t *testing.T) {
 	d := newTestDHT(t)
 

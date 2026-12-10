@@ -54,9 +54,10 @@ func (d *DHT) handleFindPeer(ctx context.Context, remote peer.ID, req *pb.Messag
 	// if we happen to know the target peers addresses (e.g., although we are
 	// far away in the keyspace), we add the peer to the result set. This means
 	// we potentially return bucketSize + 1 peers. We won't add the peer to the
-	// response if it's already contained in CloserPeers.
+	// response if it's already contained in CloserPeers. The Amino specification
+	// requires this even when the target is the requester.
 	targetInfo := pstore.PeerInfo(target)
-	if len(targetInfo.Addrs) > 0 && !resp.ContainsCloserPeer(target) && target != remote {
+	if len(targetInfo.Addrs) > 0 && !resp.ContainsCloserPeer(target) {
 		resp.CloserPeers = append(resp.CloserPeers, pb.FromAddrInfo(targetInfo))
 	}
 
