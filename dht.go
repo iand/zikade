@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -144,7 +145,7 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 
 	// initialize backends
 	if len(cfg.Backends) != 0 {
-		d.backends = cfg.Backends
+		d.backends = maps.Clone(cfg.Backends)
 	} else if cfg.ProtocolID == ProtocolIPFS {
 		d.backends, err = d.initAminoBackends()
 		if err != nil {

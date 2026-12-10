@@ -219,6 +219,28 @@ func TestDHT_Close_waits_for_goroutines(t *testing.T) {
 	}
 }
 
+// TestNew_leaves_supplied_backends_unchanged checks that New wraps supplied backends without
+// changing the caller's map, so that a second New with the same config wraps them once.
+func TestNew_leaves_supplied_backends_unchanged(t *testing.T) {
+	supplied := &closingBackend{}
+
+	cfg := DefaultConfig()
+	cfg.Logger = devnull
+	cfg.BootstrapMinimumPopulation = 0
+	cfg.ProtocolID = ProtocolFilecoin
+	cfg.Backends = map[string]Backend{namespaceProviders: supplied}
+
+	for i := range 2 {
+		d := newTestDHTWithConfig(t, cfg)
+
+		assert.Same(t, supplied, cfg.Backends[namespaceProviders], "New %d changed the supplied map", i+1)
+
+		traced, ok := d.backends[namespaceProviders].(*tracedBackend)
+		require.True(t, ok, "New %d did not wrap the backend: %T", i+1, d.backends[namespaceProviders])
+		assert.Same(t, supplied, traced.backend, "New %d wrapped the backend more than once", i+1)
+	}
+}
+
 // refusingBus is an [event.Bus] whose Subscribe always fails.
 type refusingBus struct {
 	event.Bus
