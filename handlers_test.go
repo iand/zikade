@@ -138,6 +138,80 @@ func TestDHT_handleFindPeer_happy_path(t *testing.T) {
 	assert.Equal(t, len(resp.CloserPeers[0].Addrs), 1)
 }
 
+func TestDHT_closerPeers_address_filter(t *testing.T) {
+	public := ma.StringCast("/ip4/99.99.99.99/tcp/2000")
+	private := ma.StringCast("/ip4/127.0.0.1/tcp/2000")
+
+	testCases := []struct {
+		name       string
+		peerstore  []ma.Multiaddr
+		routing    []ma.Multiaddr
+		wantServed bool
+		want       []string
+	}{
+		{
+			name:       "peerstore public and private",
+			peerstore:  []ma.Multiaddr{public, private},
+			wantServed: true,
+			want:       []string{"/ip4/99.99.99.99/tcp/2000"},
+		},
+		{
+			name:       "peerstore private only",
+			peerstore:  []ma.Multiaddr{private},
+			wantServed: false,
+		},
+		{
+			name:       "routing copy public and private",
+			routing:    []ma.Multiaddr{public, private},
+			wantServed: true,
+			want:       []string{"/ip4/99.99.99.99/tcp/2000"},
+		},
+		{
+			name:       "routing copy private only",
+			routing:    []ma.Multiaddr{private},
+			wantServed: false,
+		},
+		{
+			name:       "peerstore private only with public routing copy",
+			peerstore:  []ma.Multiaddr{private},
+			routing:    []ma.Multiaddr{public},
+			wantServed: true,
+			want:       []string{"/ip4/99.99.99.99/tcp/2000"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newFilterTestDHT(t)
+
+			pid := newPeerID(t)
+			d.rt.AddNode(kadt.PeerID(pid))
+			if len(tc.peerstore) > 0 {
+				d.host.Peerstore().AddAddrs(pid, tc.peerstore, time.Hour)
+			}
+			if len(tc.routing) > 0 {
+				d.routingAddrs.add(pid, tc.routing)
+			}
+
+			peers := d.closerPeers(context.Background(), newPeerID(t), kadt.PeerID(pid).Key())
+
+			var served *pb.Message_Peer
+			for _, p := range peers {
+				if peer.ID(p.Id) == pid {
+					served = p
+				}
+			}
+
+			if !tc.wantServed {
+				assert.Nil(t, served)
+				return
+			}
+			require.NotNil(t, served)
+			assert.Equal(t, tc.want, addrStrings(served.Addresses()))
+		})
+	}
+}
+
 func TestDHT_handleFindPeer_self_in_routing_table(t *testing.T) {
 	// a case that shouldn't happen
 	d := newTestDHT(t)
@@ -1036,6 +1110,8 @@ func TestDHT_handleGetValue_corrupt_record_in_datastore(t *testing.T) {
 func TestDHT_handleGetValue_ipns_max_age_exceeded_in_datastore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := DefaultConfig()
+		// test peers have loopback addresses, which the default filter would discard
+		cfg.AddressFilter = AddrFilterIdentity
 
 		// an automatic bootstrap dials the default bootstrap peers, whose addresses are
 		// dnsaddrs, and a DNS lookup from inside a bubble is not fake time's to give

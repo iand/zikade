@@ -6,10 +6,15 @@ import (
 
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-msgio/pbio"
+	ma "github.com/multiformats/go-multiaddr"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/probe-lab/zikade/internal/kadtest"
 	"github.com/probe-lab/zikade/kadt"
+	"github.com/probe-lab/zikade/pb"
 )
 
 // TestRouterRequestTimesOutOnSilentPeer checks that a request to a peer which accepts the
@@ -62,5 +67,78 @@ func TestRouterRequestTimesOutOnSilentPeer(t *testing.T) {
 		require.GreaterOrEqual(t, time.Since(start), timeout)
 	case <-time.After(20 * timeout):
 		t.Fatalf("request to a silent peer did not fail within %s", 20*timeout)
+	}
+}
+
+// TestRouterFiltersCloserPeersAddrs checks that only the addresses of a reply's closer peers
+// that pass the address filter are written to the peerstore.
+func TestRouterFiltersCloserPeersAddrs(t *testing.T) {
+	public := ma.StringCast("/ip4/99.99.99.99/tcp/2000")
+	private := ma.StringCast("/ip4/127.0.0.1/tcp/2000")
+
+	testCases := []struct {
+		name  string
+		addrs []ma.Multiaddr
+		want  []string
+	}{
+		{
+			name:  "public and private",
+			addrs: []ma.Multiaddr{public, private},
+			want:  []string{"/ip4/99.99.99.99/tcp/2000"},
+		},
+		{
+			name:  "private only",
+			addrs: []ma.Multiaddr{private},
+			want:  []string{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := kadtest.CtxShort(t)
+
+			cfg := DefaultConfig()
+			listenAddr := libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/0")
+
+			local := newTestHost(t, listenAddr)
+			t.Cleanup(func() { local.Close() })
+
+			named := peer.AddrInfo{ID: newPeerID(t), Addrs: tc.addrs}
+
+			// a peer that answers every request with the named peer as its only closer peer
+			remote := newTestHost(t, listenAddr)
+			t.Cleanup(func() { remote.Close() })
+			remote.SetStreamHandler(cfg.ProtocolID, func(s network.Stream) {
+				defer s.Close()
+				var req pb.Message
+				if err := pbio.NewDelimitedReader(s, network.MessageSizeMax).ReadMsg(&req); err != nil {
+					return
+				}
+				resp := &pb.Message{
+					Type:        req.GetType(),
+					CloserPeers: []*pb.Message_Peer{pb.FromAddrInfo(named)},
+				}
+				_ = pbio.NewDelimitedWriter(s).WriteMsg(resp)
+			})
+
+			local.Peerstore().AddAddrs(remote.ID(), remote.Addrs(), time.Hour)
+
+			tele, err := NewTelemetry(cfg.MeterProvider, cfg.TracerProvider)
+			require.NoError(t, err)
+
+			rtr := &router{
+				host:          local,
+				protocolID:    cfg.ProtocolID,
+				tele:          tele,
+				addrs:         newRoutingAddrs(),
+				closerAddrTTL: time.Hour,
+				addrFilter:    AddrFilterPrivate,
+			}
+
+			_, err = rtr.GetClosestNodes(ctx, kadt.PeerID(remote.ID()), kadt.PeerID(local.ID()).Key(), time.Now().Add(time.Second))
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, addrStrings(local.Peerstore().Addrs(named.ID)))
+		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 	record "github.com/libp2p/go-libp2p-record"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	ma "github.com/multiformats/go-multiaddr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -108,6 +109,40 @@ func TestAddAddresses(t *testing.T) {
 
 	// the routing table should now contain the node
 	require.True(t, local.kad.IsRoutable(ctx, kadt.PeerID(remote.host.ID())))
+}
+
+func TestAddAddresses_address_filter(t *testing.T) {
+	public := ma.StringCast("/ip4/99.99.99.99/tcp/2000")
+	private := ma.StringCast("/ip4/127.0.0.1/tcp/2000")
+
+	testCases := []struct {
+		name  string
+		addrs []ma.Multiaddr
+		want  []string
+	}{
+		{
+			name:  "public and private",
+			addrs: []ma.Multiaddr{public, private},
+			want:  []string{"/ip4/99.99.99.99/tcp/2000"},
+		},
+		{
+			name:  "private only",
+			addrs: []ma.Multiaddr{private},
+			want:  []string{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newFilterTestDHT(t)
+
+			pid := newPeerID(t)
+			err := d.AddAddresses(kadtest.CtxShort(t), []peer.AddrInfo{{ID: pid, Addrs: tc.addrs}}, time.Hour)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, addrStrings(d.host.Peerstore().Addrs(pid)))
+		})
+	}
 }
 
 func TestDHT_Close_idempotent(t *testing.T) {

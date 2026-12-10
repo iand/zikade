@@ -593,6 +593,8 @@ func TestDHT_GetValue_happy_path(t *testing.T) {
 	ctx := kadtest.CtxShort(t)
 
 	cfg := DefaultConfig()
+	// mocknet addresses are private, so the default filter would discard them
+	cfg.AddressFilter = AddrFilterIdentity
 
 	// generate new identity for the peer that issues the request
 	priv, _, err := crypto.GenerateEd25519Key(rng)
@@ -680,6 +682,8 @@ func TestDHT_SearchValue_returns_best_values(t *testing.T) {
 	// assert that we receive two values on the channel (valid + better)
 	ctx := kadtest.CtxShort(t)
 	cfg := DefaultConfig()
+	// mocknet addresses are private, so the default filter would discard them
+	cfg.AddressFilter = AddrFilterIdentity
 
 	// generate new identity for the peer that issues the request
 	priv, _, err := crypto.GenerateEd25519Key(rng)
@@ -751,6 +755,8 @@ func (suite *SearchValueQuorumTestSuite) SetupTest() {
 	t := suite.T()
 	ctx := kadtest.CtxShort(t)
 	cfg := DefaultConfig()
+	// mocknet addresses are private, so the default filter would discard them
+	cfg.AddressFilter = AddrFilterIdentity
 	top := NewTopology(t)
 
 	// init privileged DHT server

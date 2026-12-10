@@ -85,6 +85,8 @@ func (t *Topology) AddServer(cfg *Config) *DHT {
 
 	if cfg == nil {
 		cfg = DefaultConfig()
+		// mocknet addresses are private, so the default filter would discard them
+		cfg.AddressFilter = AddrFilterIdentity
 	}
 	cfg.Mode = ModeOptServer
 
@@ -120,6 +122,8 @@ func (t *Topology) AddClient(cfg *Config) *DHT {
 
 	if cfg == nil {
 		cfg = DefaultConfig()
+		// mocknet addresses are private, so the default filter would discard them
+		cfg.AddressFilter = AddrFilterIdentity
 	}
 	cfg.Mode = ModeOptClient
 

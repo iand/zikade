@@ -37,6 +37,8 @@ func newTestHost(t testing.TB, opts ...libp2p.Option) host.Host {
 func newTestDHT(t testing.TB) *DHT {
 	cfg := DefaultConfig()
 	cfg.Logger = devnull
+	// test peers have loopback addresses, which the default filter would discard
+	cfg.AddressFilter = AddrFilterIdentity
 
 	return newTestDHTWithConfig(t, cfg)
 }
@@ -136,6 +138,27 @@ func newAddrInfo(t testing.TB) peer.AddrInfo {
 			ma.StringCast("/ip4/99.99.99.99/tcp/2000"), // must be a public address
 		},
 	}
+}
+
+// newFilterTestDHT returns a DHT that filters private addresses and does not bootstrap.
+func newFilterTestDHT(t testing.TB) *DHT {
+	t.Helper()
+
+	cfg := DefaultConfig()
+	cfg.Logger = devnull
+	cfg.AddressFilter = AddrFilterPrivate
+	cfg.BootstrapMinimumPopulation = 0
+
+	return newTestDHTWithConfig(t, cfg)
+}
+
+// addrStrings returns the string form of each address in addrs.
+func addrStrings(addrs []ma.Multiaddr) []string {
+	strs := make([]string, len(addrs))
+	for i, a := range addrs {
+		strs[i] = a.String()
+	}
+	return strs
 }
 
 func newAddProviderRequest(key []byte, addrInfos ...peer.AddrInfo) *pb.Message {

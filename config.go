@@ -174,9 +174,11 @@ type Config struct {
 	// cover the dials made by the lookup that received them.
 	CloserPeersAddrTTL time.Duration
 
-	// AddressFilter is used to filter the addresses we put into the peer store and
-	// also fetch from the peer store and serve to other peers. It is mainly
-	// used to filter out private addresses.
+	// AddressFilter selects the addresses the DHT accepts from other peers and serves to them.
+	// It applies to the closer peers in replies, to [DHT.AddAddresses], to the closer peers
+	// and provider records the DHT serves, and to provider records it stores. It does not
+	// apply to BootstrapPeers or to addresses the host learns for itself, such as through
+	// identify. The default, [AddrFilterPrivate], removes private addresses.
 	AddressFilter AddressFilter
 
 	// MeterProvider provides access to named Meter instances. It's used to,

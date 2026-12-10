@@ -202,6 +202,7 @@ func New(h host.Host, cfg *Config) (*DHT, error) {
 		tele:          d.tele,
 		addrs:         d.routingAddrs,
 		closerAddrTTL: cfg.CloserPeersAddrTTL,
+		addrFilter:    cfg.AddressFilter,
 	}
 	d.kad, err = xorbie.NewCoordinator(kadt.PeerID(d.host.ID()), d.router, d.rt, coordCfg)
 	if err != nil {
@@ -514,7 +515,8 @@ func (d *DHT) SendMessage(ctx context.Context, p peer.ID, req *pb.Message) (*pb.
 }
 
 // AddAddresses suggests peers and their associated addresses to be added to the routing table.
-// Addresses will be added to the peerstore with the supplied time to live.
+// Addresses that pass [Config.AddressFilter] are added to the peerstore with the supplied time
+// to live.
 func (d *DHT) AddAddresses(ctx context.Context, ais []peer.AddrInfo, ttl time.Duration) error {
 	ctx, span := d.tele.Tracer.Start(ctx, "DHT.AddAddresses")
 	defer span.End()
@@ -523,8 +525,7 @@ func (d *DHT) AddAddresses(ctx context.Context, ais []peer.AddrInfo, ttl time.Du
 
 	ps := d.host.Peerstore()
 	for _, ai := range ais {
-		// TODO: apply address filter
-		ps.AddAddrs(ai.ID, ai.Addrs, ttl)
+		ps.AddAddrs(ai.ID, d.cfg.AddressFilter(ai.Addrs), ttl)
 		ids = append(ids, kadt.PeerID(ai.ID))
 	}
 

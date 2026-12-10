@@ -40,6 +40,9 @@ type router struct {
 
 	// closerAddrTTL is the peerstore TTL given to addresses of peers named in a reply's closer peers.
 	closerAddrTTL time.Duration
+
+	// addrFilter is applied to the addresses of peers named in a reply's closer peers.
+	addrFilter AddressFilter
 }
 
 var _ coordt.Router[kadt.Key, kadt.PeerID, *pb.Message] = (*router)(nil)
@@ -167,6 +170,11 @@ func (r *router) addToPeerStore(ctx context.Context, ai peer.AddrInfo, ttl time.
 		return nil
 	}
 
-	r.host.Peerstore().AddAddrs(ai.ID, ai.Addrs, ttl)
+	addrs := r.addrFilter(ai.Addrs)
+	if len(addrs) == 0 {
+		return nil
+	}
+
+	r.host.Peerstore().AddAddrs(ai.ID, addrs, ttl)
 	return nil
 }

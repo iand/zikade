@@ -56,7 +56,10 @@ func (trw testReadWriter) WriteMsg(msg *pb.Message) error {
 }
 
 func newPeerPair(t testing.TB) (host.Host, *DHT) {
-	return newPeerPairWithConfig(t, DefaultConfig())
+	cfg := DefaultConfig()
+	// test peers have loopback addresses, which the default filter would discard
+	cfg.AddressFilter = AddrFilterIdentity
+	return newPeerPairWithConfig(t, cfg)
 }
 
 // newPeerPairWithConfig returns a client host connected to a server DHT built from cfg, whose
