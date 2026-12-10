@@ -2,16 +2,10 @@ package tele
 
 import (
 	"context"
-	"fmt"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/metric"
-	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/sdk/instrumentation"
 	motel "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
 )
 
 // ctxKey is an unexported type alias for the value of a context key. This is
@@ -23,34 +17,23 @@ const (
 	TracerName = "github.com/probe-lab/zikade"
 )
 
-// NoopTracer returns a tracer that does not emit traces.
-func NoopTracer() trace.Tracer {
-	return tracenoop.NewTracerProvider().Tracer("")
-}
-
-// NoopMeter returns a meter provider that does not record or emit metrics.
-func NoopMeter() metric.Meter {
-	return noop.NewMeterProvider().Meter("")
-}
-
 // attrsCtxKey is the actual context key value that's used as a key for
 // metric values that are attached to a context.
 var attrsCtxKey = ctxKey{}
 
-// MeterProviderOpts is a method that returns metric options. Make sure
+// MeterProviderOpts holds the metric options for zikade's histograms. Make sure
 // to register these options to your [metric.MeterProvider]. Unfortunately,
 // attaching these options to an already existing [metric.MeterProvider]
 // is not possible. Therefore, you can't just register the options with the
 // global MeterProvider that is returned by [otel.GetMeterProvider].
 // One example to register a new [metric.MeterProvider] would be:
 //
-//	provider := metric.NewMeterProvider(tele.MeterProviderOpts()...) // <-- also add your options, like a metric reader
+//	provider := metric.NewMeterProvider(tele.MeterProviderOpts...) // <-- also add your options, like a metric reader
 //	otel.SetMeterProvider(provider)
 //
-// Then you can use [NewWithGlobalProviders] and it will use a correctly
-// configured meter provider.
+// Then zikade.NewWithGlobalProviders uses a correctly configured meter provider.
 //
-// The options that MeterProviderOpts returns are just custom histogram
+// The options in MeterProviderOpts are just custom histogram
 // boundaries for a few metrics. In the future, we could reconsider these
 // boundaries because we just blindly ported them from v1 to v2 of
 // go-libp2p-kad-dht.
@@ -100,16 +83,6 @@ func AttrKey(val string) attribute.KeyValue {
 	return attribute.String("key", val)
 }
 
-// AttrInEvent creates an attribute that records the type of an event
-func AttrInEvent(t any) attribute.KeyValue {
-	return attribute.String(AttrKeyInEvent, fmt.Sprintf("%T", t))
-}
-
-// AttrOutEvent creates an attribute that records the type of an event being returned
-func AttrOutEvent(t any) attribute.KeyValue {
-	return attribute.String(AttrKeyOutEvent, fmt.Sprintf("%T", t))
-}
-
 // WithAttributes is a function that attaches the provided attributes to the
 // given context. The given attributes will overwrite any already existing ones.
 func WithAttributes(ctx context.Context, attrs ...attribute.KeyValue) context.Context {
@@ -140,9 +113,4 @@ func FromContext(ctx context.Context, attrs ...attribute.KeyValue) attribute.Set
 	}
 
 	return attribute.NewSet(append(set.ToSlice(), attrs...)...)
-}
-
-// StartSpan creates a span and a [context.Context] containing the newly-created span.
-func StartSpan(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
-	return otel.Tracer(TracerName).Start(ctx, name, opts...)
 }

@@ -16,7 +16,7 @@ import (
 
 // Telemetry is the struct that holds a reference to all metrics and the tracer.
 // Initialize this struct with [NewTelemetry]. Make sure
-// to also register the [MeterProviderOpts] with your custom or the global
+// to also register the [tele.MeterProviderOpts] with your custom or the global
 // [metric.MeterProvider].
 //
 // To see the documentation for each metric below, check out [NewTelemetry] and the
@@ -37,7 +37,7 @@ type Telemetry struct {
 }
 
 // NewWithGlobalProviders uses the global meter and tracer providers from
-// opentelemetry. Check out the documentation of [MeterProviderOpts] for
+// opentelemetry. Check out the documentation of [tele.MeterProviderOpts] for
 // implications of using this constructor.
 func NewWithGlobalProviders() (*Telemetry, error) {
 	return NewTelemetry(otel.GetMeterProvider(), otel.GetTracerProvider())
@@ -46,7 +46,7 @@ func NewWithGlobalProviders() (*Telemetry, error) {
 // NewTelemetry initializes a Telemetry struct with the given meter and tracer providers.
 // It constructs the different metric counters and histograms. The histograms
 // have custom boundaries. Therefore, the given [metric.MeterProvider] should
-// have the custom view registered that [MeterProviderOpts] returns.
+// have the custom views in [tele.MeterProviderOpts] registered.
 func NewTelemetry(meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider) (*Telemetry, error) {
 	var err error
 

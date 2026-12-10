@@ -7,7 +7,6 @@ import (
 	"github.com/ipfs/go-libdht/kad"
 	"github.com/ipfs/go-libdht/kad/key/bit256"
 	"github.com/libp2p/go-libp2p/core/peer"
-	ma "github.com/multiformats/go-multiaddr"
 )
 
 // Key is a type alias for the type of key that's used with this DHT
@@ -88,33 +87,6 @@ func (p PeerID) String() string {
 // Equal compares the [PeerID] with another by comparing the underlying [peer.ID].
 func (p PeerID) Equal(o PeerID) bool {
 	return peer.ID(p) == peer.ID(o)
-}
-
-// AddrInfo is a type that wraps peer.AddrInfo and implements the kad.NodeInfo
-// interface. This means we can use AddrInfo for any operation that interfaces
-// with go-libdht.
-//
-// A more accurate name would be PeerInfo or NodeInfo. However, for consistency
-// and coherence with [peer.AddrInfo] we also name it AddrInfo.
-type AddrInfo struct {
-	Info peer.AddrInfo
-}
-
-// ID returns the [kad.NodeID] of this peer's information struct.
-func (ai AddrInfo) ID() kad.NodeID[Key] {
-	return PeerID(ai.Info.ID)
-}
-
-// PeerID returns the peer ID of this peer's information struct as a PeerID.
-func (ai AddrInfo) PeerID() PeerID {
-	return PeerID(ai.Info.ID)
-}
-
-// Addresses returns all Multiaddresses of this peer.
-func (ai AddrInfo) Addresses() []ma.Multiaddr {
-	addrs := make([]ma.Multiaddr, len(ai.Info.Addrs))
-	copy(addrs, ai.Info.Addrs)
-	return addrs
 }
 
 // RoutingTable is a mapping between [Key] and [PeerID] and provides methods to interact with the mapping

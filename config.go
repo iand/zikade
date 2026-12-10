@@ -409,10 +409,9 @@ func AddrFilterPrivate(maddrs []ma.Multiaddr) []ma.Multiaddr {
 	return ma.FilterAddrs(maddrs, manet.IsPublicAddr)
 }
 
-// AddrFilterPublic filters out any multiaddresses that are public. It
-// evaluates the [manet.IsIPLoopback] on each multiaddress, and if it returns
-// true, the multiaddress will be in the result set.
-func AddrFilterPublic(maddrs []ma.Multiaddr) []ma.Multiaddr {
+// AddrFilterLoopback removes loopback addresses and keeps every other address, including
+// private ones, which suits a DHT that runs on a local network.
+func AddrFilterLoopback(maddrs []ma.Multiaddr) []ma.Multiaddr {
 	return ma.FilterAddrs(maddrs, func(maddr ma.Multiaddr) bool { return !manet.IsIPLoopback(maddr) })
 }
 
