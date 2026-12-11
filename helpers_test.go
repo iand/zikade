@@ -118,7 +118,7 @@ func fillRoutingTable(t testing.TB, d *DHT, n int) {
 		pid := newPeerID(t)
 
 		// add peer to routing table
-		d.rt.AddNode(kadt.PeerID(pid))
+		d.rt.AddNode(kadt.NewPeerID(pid))
 
 		// craft random network address for peer
 		// use IP suffix of 1.1 to not collide with actual test hosts that

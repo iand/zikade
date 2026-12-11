@@ -28,7 +28,7 @@ func (d *DHT) handleFindPeer(ctx context.Context, remote peer.ID, req *pb.Messag
 	}
 
 	// tell the coordinator that this peer supports finding closer nodes
-	d.kad.NotifyConnectivity(ctx, kadt.PeerID(remote))
+	d.kad.NotifyConnectivity(ctx, kadt.NewPeerID(remote))
 
 	// "parse" requested peer ID from the key field
 	target := peer.ID(req.GetKey())
@@ -49,7 +49,7 @@ func (d *DHT) handleFindPeer(ctx context.Context, remote peer.ID, req *pb.Messag
 	}
 
 	// gather closer peers that we know
-	resp.CloserPeers = d.closerPeers(ctx, remote, kadt.PeerID(target).Key())
+	resp.CloserPeers = d.closerPeers(ctx, remote, kadt.NewPeerID(target).Key())
 
 	// if we happen to know the target peers addresses (e.g., although we are
 	// far away in the keyspace), we add the peer to the result set. This means
@@ -262,7 +262,7 @@ func (d *DHT) closerPeers(ctx context.Context, remote peer.ID, target kadt.Key) 
 	// pre-allocated the result set slice.
 	filtered := make([]*pb.Message_Peer, 0, len(peers))
 	for _, p := range peers {
-		pid := peer.ID(p) // TODO: type cast
+		pid := p.ID()
 
 		// check for own peer ID
 		if pid == d.host.ID() {

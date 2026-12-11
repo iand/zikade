@@ -56,7 +56,7 @@ func BenchmarkDHT_handleFindPeer(b *testing.B) {
 		pid := newPeerID(b)
 
 		// add peer to routing table
-		d.rt.AddNode(kadt.PeerID(pid))
+		d.rt.AddNode(kadt.NewPeerID(pid))
 
 		// keep track of peer
 		peers = append(peers, pid)
@@ -108,7 +108,7 @@ func TestDHT_handleFindPeer_happy_path(t *testing.T) {
 		// closer peers. This means we can't assert for exactly 20 closer peers
 		// below.
 		if i > 0 {
-			d.rt.AddNode(kadt.PeerID(pid))
+			d.rt.AddNode(kadt.NewPeerID(pid))
 		}
 
 		// keep track of peer
@@ -185,7 +185,7 @@ func TestDHT_closerPeers_address_filter(t *testing.T) {
 			d := newFilterTestDHT(t)
 
 			pid := newPeerID(t)
-			d.rt.AddNode(kadt.PeerID(pid))
+			d.rt.AddNode(kadt.NewPeerID(pid))
 			if len(tc.peerstore) > 0 {
 				d.host.Peerstore().AddAddrs(pid, tc.peerstore, time.Hour)
 			}
@@ -193,7 +193,7 @@ func TestDHT_closerPeers_address_filter(t *testing.T) {
 				d.routingAddrs.add(pid, tc.routing)
 			}
 
-			peers := d.closerPeers(context.Background(), newPeerID(t), kadt.PeerID(pid).Key())
+			peers := d.closerPeers(context.Background(), newPeerID(t), kadt.NewPeerID(pid).Key())
 
 			var served *pb.Message_Peer
 			for _, p := range peers {
@@ -216,7 +216,7 @@ func TestDHT_handleFindPeer_self_in_routing_table(t *testing.T) {
 	// a case that shouldn't happen
 	d := newTestDHT(t)
 
-	d.rt.AddNode(kadt.PeerID(d.host.ID()))
+	d.rt.AddNode(kadt.NewPeerID(d.host.ID()))
 
 	req := &pb.Message{
 		Type: pb.Message_FIND_NODE,
@@ -261,7 +261,7 @@ func TestDHT_handleFindPeer_unknown_addresses_but_in_routing_table(t *testing.T)
 		pid := newPeerID(t)
 
 		// add peer to routing table
-		d.rt.AddNode(kadt.PeerID(pid))
+		d.rt.AddNode(kadt.NewPeerID(pid))
 
 		// keep track of peer
 		peers[i] = pid
@@ -330,7 +330,7 @@ func TestDHT_handleFindPeer_request_for_self(t *testing.T) {
 		pid := newPeerID(t)
 
 		// add peer to routing table
-		d.rt.AddNode(kadt.PeerID(pid))
+		d.rt.AddNode(kadt.NewPeerID(pid))
 
 		// keep track of peer
 		peers[i] = pid
@@ -386,7 +386,7 @@ func TestDHT_handleFindPeer_request_for_known_but_far_peer(t *testing.T) {
 		// don't add first peer to routing table -> the one we're asking for
 		// don't add second peer -> the one that's requesting
 		if i > 1 {
-			d.rt.AddNode(kadt.PeerID(pid))
+			d.rt.AddNode(kadt.NewPeerID(pid))
 		}
 	}
 

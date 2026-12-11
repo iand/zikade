@@ -92,7 +92,7 @@ func TestAddAddresses(t *testing.T) {
 	remote := top.AddServer(nil)
 
 	// local routing table should not contain the node
-	require.False(t, local.kad.IsRoutable(ctx, kadt.PeerID(remote.host.ID())))
+	require.False(t, local.kad.IsRoutable(ctx, kadt.NewPeerID(remote.host.ID())))
 
 	remoteAddrInfo := peer.AddrInfo{
 		ID:    remote.host.ID(),
@@ -110,7 +110,7 @@ func TestAddAddresses(t *testing.T) {
 	require.NoError(t, err)
 
 	// the routing table should now contain the node
-	require.True(t, local.kad.IsRoutable(ctx, kadt.PeerID(remote.host.ID())))
+	require.True(t, local.kad.IsRoutable(ctx, kadt.NewPeerID(remote.host.ID())))
 }
 
 func TestAddAddresses_address_filter(t *testing.T) {

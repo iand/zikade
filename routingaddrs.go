@@ -73,10 +73,10 @@ var _ xorbie.RoutingNotifier = (*routingNotifier)(nil)
 func (n *routingNotifier) Notify(ctx context.Context, ev xorbie.RoutingNotification) {
 	switch ev := ev.(type) {
 	case *xorbie.EventRoutingUpdated[kadt.Key, kadt.PeerID]:
-		p := peer.ID(ev.NodeID)
+		p := ev.NodeID.ID()
 		n.addrs.add(p, n.book.Addrs(p))
 	case *xorbie.EventRoutingRemoved[kadt.Key, kadt.PeerID]:
-		n.addrs.remove(peer.ID(ev.NodeID))
+		n.addrs.remove(ev.NodeID.ID())
 	}
 
 	n.mu.RLock()

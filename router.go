@@ -69,12 +69,12 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 		span.End()
 	}()
 
-	if err = r.ensureAddrs(peer.ID(to)); err != nil {
+	if err = r.ensureAddrs(to.ID()); err != nil {
 		return nil, err
 	}
 
 	var s network.Stream
-	s, err = r.host.NewStream(ctx, peer.ID(to), r.protocolID)
+	s, err = r.host.NewStream(ctx, to.ID(), r.protocolID)
 	if err != nil {
 		return nil, fmt.Errorf("stream creation: %w", err)
 	}
@@ -95,7 +95,7 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 			return nil, fmt.Errorf("write message: %w", err)
 		}
 		r.tele.SentBytes.Record(ctx, int64(req.Size()))
-		r.confirmAddrs(peer.ID(to))
+		r.confirmAddrs(to.ID())
 		return nil, nil
 	}
 
@@ -130,7 +130,7 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 		return nil, fmt.Errorf("%w: %d, limit %d", xorbie.ErrTooManyCloserNodes, n, r.maxCloserPeers)
 	}
 	r.tele.OutboundRequestLatency.Record(ctx, float64(time.Since(start))/float64(time.Millisecond))
-	r.confirmAddrs(peer.ID(to))
+	r.confirmAddrs(to.ID())
 
 	for _, info := range protoResp.CloserPeersAddrInfos() {
 		r.addToPeerStore(info, r.closerAddrTTL)

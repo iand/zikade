@@ -79,7 +79,7 @@ func run() error {
 
 	logger.Info("host listening", "peer_id", h.ID().String(), "addrs", len(h.Addrs()))
 
-	rt, err := triert.New[kadt.Key, kadt.PeerID](kadt.PeerID(h.ID()), nil)
+	rt, err := triert.New[kadt.Key, kadt.PeerID](kadt.NewPeerID(h.ID()), nil)
 	if err != nil {
 		return fmt.Errorf("new routing table: %w", err)
 	}

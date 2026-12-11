@@ -124,7 +124,7 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 		}
 	}()
 
-	nid := kadt.PeerID(d.host.ID())
+	nid := kadt.NewPeerID(d.host.ID())
 
 	// Use the configured routing table if it was provided
 	if cfg.RoutingTable != nil {
@@ -211,7 +211,7 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 		addrFilter:     cfg.AddressFilter,
 		maxCloserPeers: cfg.maxCloserPeers(),
 	}
-	d.kad, err = xorbie.NewCoordinator(kadt.PeerID(d.host.ID()), d.router, d.rt, coordCfg)
+	d.kad, err = xorbie.NewCoordinator(kadt.NewPeerID(d.host.ID()), d.router, d.rt, coordCfg)
 	if err != nil {
 		return nil, fmt.Errorf("new coordinator: %w", err)
 	}
@@ -276,7 +276,7 @@ func (d *DHT) track() bool {
 func (d *DHT) addBootstrapPeers() []kadt.PeerID {
 	ids := make([]kadt.PeerID, len(d.cfg.BootstrapPeers))
 	for i, addrInfo := range d.cfg.BootstrapPeers {
-		ids[i] = kadt.PeerID(addrInfo.ID)
+		ids[i] = kadt.NewPeerID(addrInfo.ID)
 		// TODO: how to handle TTL if BootstrapPeers become dynamic and don't
 		// point to stable peers or consist of ephemeral peers that we have
 		// observed during a previous run.
@@ -532,7 +532,7 @@ func (d *DHT) SendMessage(ctx context.Context, p peer.ID, req *pb.Message) (*pb.
 		deadline = ctxDeadline
 	}
 
-	return d.router.SendMessage(ctx, kadt.PeerID(p), req, deadline)
+	return d.router.SendMessage(ctx, kadt.NewPeerID(p), req, deadline)
 }
 
 // AddAddresses suggests peers and their associated addresses to be added to the routing table.
@@ -547,7 +547,7 @@ func (d *DHT) AddAddresses(ctx context.Context, ais []peer.AddrInfo, ttl time.Du
 	ps := d.host.Peerstore()
 	for _, ai := range ais {
 		ps.AddAddrs(ai.ID, d.cfg.AddressFilter(ai.Addrs), ttl)
-		ids = append(ids, kadt.PeerID(ai.ID))
+		ids = append(ids, kadt.NewPeerID(ai.ID))
 	}
 
 	return d.kad.AddNodes(ctx, ids)

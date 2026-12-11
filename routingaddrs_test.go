@@ -133,7 +133,7 @@ func TestRoutingNotifierFollowsMembership(t *testing.T) {
 	n := &routingNotifier{addrs: newRoutingAddrs(), book: book}
 	n.setNext(next)
 
-	added := &xorbie.EventRoutingUpdated[kadt.Key, kadt.PeerID]{NodeID: kadt.PeerID(p)}
+	added := &xorbie.EventRoutingUpdated[kadt.Key, kadt.PeerID]{NodeID: kadt.NewPeerID(p)}
 	n.Notify(ctx, added)
 	require.Equal(t, []ma.Multiaddr{addrA}, n.addrs.get(p))
 
@@ -141,7 +141,7 @@ func TestRoutingNotifierFollowsMembership(t *testing.T) {
 	book.ClearAddrs(p)
 	require.Equal(t, []ma.Multiaddr{addrA}, n.addrs.get(p))
 
-	removed := &xorbie.EventRoutingRemoved[kadt.Key, kadt.PeerID]{NodeID: kadt.PeerID(p)}
+	removed := &xorbie.EventRoutingRemoved[kadt.Key, kadt.PeerID]{NodeID: kadt.NewPeerID(p)}
 	n.Notify(ctx, removed)
 	require.Nil(t, n.addrs.get(p))
 
@@ -175,14 +175,14 @@ func TestRoutingTablePeerOutlivesPeerstoreAddrs(t *testing.T) {
 			require.NotEmpty(t, a.routingAddrs.get(bid), "a should hold b's addresses once b is in its routing table")
 
 			if !tc.inTable {
-				a.routingNotifier.Notify(ctx, &xorbie.EventRoutingRemoved[kadt.Key, kadt.PeerID]{NodeID: kadt.PeerID(bid)})
+				a.routingNotifier.Notify(ctx, &xorbie.EventRoutingRemoved[kadt.Key, kadt.PeerID]{NodeID: kadt.NewPeerID(bid)})
 			}
 
 			// simulate b's addresses expiring from a's peerstore after a disconnect
 			require.NoError(t, a.host.Network().ClosePeer(bid))
 			a.host.Peerstore().ClearAddrs(bid)
 
-			closer := a.closerPeers(ctx, newPeerID(t), kadt.PeerID(bid).Key())
+			closer := a.closerPeers(ctx, newPeerID(t), kadt.NewPeerID(bid).Key())
 			var offered bool
 			for _, cp := range closer {
 				if peer.ID(cp.Id) == bid {
@@ -192,8 +192,8 @@ func TestRoutingTablePeerOutlivesPeerstoreAddrs(t *testing.T) {
 			}
 			require.Equal(t, tc.inTable, offered, "whether closerPeers offers b")
 
-			req := &pb.Message{Type: pb.Message_FIND_NODE, Key: kadt.PeerID(bid).Key().MsgKey()}
-			_, err := a.router.SendMessage(ctx, kadt.PeerID(bid), req, time.Now().Add(10*time.Second))
+			req := &pb.Message{Type: pb.Message_FIND_NODE, Key: kadt.NewPeerID(bid).Key().MsgKey()}
+			_, err := a.router.SendMessage(ctx, kadt.NewPeerID(bid), req, time.Now().Add(10*time.Second))
 			if tc.inTable {
 				require.NoError(t, err)
 			} else {
@@ -216,8 +216,8 @@ func TestRouterRefreshesHeldAddrs(t *testing.T) {
 	a.host.Peerstore().AddAddrs(bid, []ma.Multiaddr{addrB}, time.Hour)
 	require.NotContains(t, a.routingAddrs.get(bid), addrB)
 
-	req := &pb.Message{Type: pb.Message_FIND_NODE, Key: kadt.PeerID(bid).Key().MsgKey()}
-	_, err := a.router.SendMessage(ctx, kadt.PeerID(bid), req, time.Now().Add(10*time.Second))
+	req := &pb.Message{Type: pb.Message_FIND_NODE, Key: kadt.NewPeerID(bid).Key().MsgKey()}
+	_, err := a.router.SendMessage(ctx, kadt.NewPeerID(bid), req, time.Now().Add(10*time.Second))
 	require.NoError(t, err)
 
 	require.Contains(t, a.routingAddrs.get(bid), addrB)

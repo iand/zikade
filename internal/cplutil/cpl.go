@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"github.com/libp2p/go-libp2p/core/peer"
 	mh "github.com/multiformats/go-multihash"
 
 	"github.com/probe-lab/zikade/kadt"
@@ -16,7 +17,7 @@ import (
 // Ported from go-libp2p-kbucket
 func GenRandPeerID(k kadt.Key, cpl int) (kadt.PeerID, error) {
 	if cpl > 15 {
-		return "", fmt.Errorf("cannot generate peer ID for Cpl greater than 15")
+		return kadt.PeerID{}, fmt.Errorf("cannot generate peer ID for Cpl greater than 15")
 	}
 
 	targetPrefix := prefix(k, cpl)
@@ -25,7 +26,7 @@ func GenRandPeerID(k kadt.Key, cpl int) (kadt.PeerID, error) {
 	key := keyPrefixMap[targetPrefix]
 	id := [32 + 2]byte{mh.SHA2_256, 32}
 	binary.BigEndian.PutUint32(id[2:], key)
-	return kadt.PeerID(string(id[:])), nil
+	return kadt.NewPeerID(peer.ID(id[:])), nil
 }
 
 type keybit interface {

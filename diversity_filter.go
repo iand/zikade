@@ -41,7 +41,7 @@ func NewRTPeerDiversityFilter(h host.Host, maxPerCpl, maxForTable int) (*TrieRTP
 	peerIpGroupFilter := newRtPeerIPGroupFilter(maxPerCpl, maxForTable, multiaddrsFn)
 	filter, err := peerdiversity.NewFilter(peerIpGroupFilter, "triert/diversity",
 		func(p peer.ID) int {
-			return kadt.PeerID(h.ID()).Key().CommonPrefixLength(kadt.PeerID(p).Key())
+			return kadt.NewPeerID(h.ID()).Key().CommonPrefixLength(kadt.NewPeerID(p).Key())
 		})
 	if err != nil {
 		return nil, err
@@ -54,12 +54,12 @@ func NewRTPeerDiversityFilter(h host.Host, maxPerCpl, maxForTable int) (*TrieRTP
 
 // TryAdd is called by TrieRT when a new node is added to the routing table.
 func (f *TrieRTPeerDiversityFilter) TryAdd(rt *triert.TrieRT[kadt.Key, kadt.PeerID], n kadt.PeerID) bool {
-	return f.Filter.TryAdd(peer.ID(n))
+	return f.Filter.TryAdd(n.ID())
 }
 
 // Remove is called by TrieRT when a node is removed from the routing table.
 func (f *TrieRTPeerDiversityFilter) Remove(n kadt.PeerID) {
-	f.Filter.Remove(peer.ID(n))
+	f.Filter.Remove(n.ID())
 }
 
 var _ peerdiversity.PeerIPGroupFilter = (*rtPeerIPGroupFilter)(nil)

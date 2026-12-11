@@ -55,16 +55,16 @@ func (d *DHT) FindPeerProgress(ctx context.Context, id peer.ID, onVisit func(nod
 	var foundPeer peer.ID
 	fn := func(ctx context.Context, visited kadt.PeerID, msg *pb.Message, stats coordt.QueryStats) error {
 		if onVisit != nil {
-			onVisit(peer.ID(visited), stats)
+			onVisit(visited.ID(), stats)
 		}
-		if peer.ID(visited) == id {
-			foundPeer = peer.ID(visited)
+		if visited.ID() == id {
+			foundPeer = visited.ID()
 			return coordt.ErrSkipRemaining
 		}
 		return nil
 	}
 
-	_, _, err := d.kad.QueryClosest(ctx, kadt.PeerID(id).Key(), fn, d.cfg.BucketSize)
+	_, _, err := d.kad.QueryClosest(ctx, kadt.NewPeerID(id).Key(), fn, d.cfg.BucketSize)
 	if err != nil {
 		return peer.AddrInfo{}, fmt.Errorf("failed to run query: %w", err)
 	}
@@ -320,7 +320,7 @@ func (d *DHT) FindProvidersProgress(ctx context.Context, c cid.Cid, count int, o
 
 	fn := func(ctx context.Context, id kadt.PeerID, resp *pb.Message, stats coordt.QueryStats) error {
 		if onVisit != nil {
-			onVisit(peer.ID(id), stats)
+			onVisit(id.ID(), stats)
 		}
 
 		if slices.ContainsFunc(resp.ProviderAddrInfos(), add) {
@@ -516,8 +516,8 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 	// Peers that we identified to hold stale records
 	var fixupPeers []kadt.PeerID
 
-	// The peers that returned the best value
-	quorumPeers := map[kadt.PeerID]struct{}{}
+	// The peers that returned the best value, keyed by their peer ID
+	quorumPeers := map[peer.ID]kadt.PeerID{}
 
 	// The quorum that we require for terminating the query. This number tells
 	// us how many peers must have responded with the "best" value before we
@@ -538,20 +538,20 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 		switch idx {
 		case 0: // "best" is still the best value
 			if bytes.Equal(best, rec.GetValue()) {
-				quorumPeers[id] = struct{}{}
+				quorumPeers[id.ID()] = id
 			}
 
 		case 1: // rec.GetValue() is better than our current "best"
 
 			// We have identified a better record. All peers that were currently
 			// in our set of quorum peers need to be updated wit this new record
-			for p := range quorumPeers {
+			for _, p := range quorumPeers {
 				fixupPeers = append(fixupPeers, p)
 			}
 
 			// re-initialize the quorum peers set for this new record
-			quorumPeers = map[kadt.PeerID]struct{}{}
-			quorumPeers[id] = struct{}{}
+			quorumPeers = map[peer.ID]kadt.PeerID{}
+			quorumPeers[id.ID()] = id
 
 			// submit the new value to the user
 			best = rec.GetValue()

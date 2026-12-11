@@ -90,5 +90,5 @@ func (d *DHT) onEvtLocalReachabilityChanged(evt event.EvtLocalReachabilityChange
 
 func (d *DHT) onEvtPeerIdentificationCompleted(evt event.EvtPeerIdentificationCompleted) {
 	// tell the coordinator about a new candidate for inclusion in the routing table
-	d.kad.AddNodes(context.Background(), []kadt.PeerID{kadt.PeerID(evt.Peer)})
+	d.kad.AddNodes(context.Background(), []kadt.PeerID{kadt.NewPeerID(evt.Peer)})
 }

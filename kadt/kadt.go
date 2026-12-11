@@ -63,30 +63,47 @@ func (k Key) HexString() string {
 	return k.key.HexString()
 }
 
-// PeerID is a type alias for [peer.ID] that implements the [kad.NodeID]
-// interface. This means we can use PeerID for any operation that interfaces
-// with go-libdht.
-type PeerID peer.ID
+// PeerID is a [peer.ID] together with its Kademlia key, and implements the [kad.NodeID]
+// interface. Create one with [NewPeerID].
+//
+// A PeerID cannot be compared with == or used as a map key, because its key holds a byte
+// slice. Compare two with [PeerID.Equal], and key a map by [PeerID.ID].
+type PeerID struct {
+	id  peer.ID
+	key Key
+}
 
 // assertion that PeerID implements the kad.NodeID interface
-var _ kad.NodeID[Key] = PeerID("")
+var _ kad.NodeID[Key] = PeerID{}
 
-// Key returns the Kademlia [KadKey] of PeerID. The amino DHT operates on
-// SHA256 hashes of, in this case, peer.IDs. This means this Key method takes
-// the [peer.ID], hashes it and constructs a 256-bit key.
+// NewPeerID returns the [PeerID] for id, computing its Kademlia key once.
+func NewPeerID(id peer.ID) PeerID {
+	return PeerID{id: id, key: NewKey([]byte(id))}
+}
+
+// ID returns the [peer.ID] of the PeerID.
+func (p PeerID) ID() peer.ID {
+	return p.id
+}
+
+// Key returns the Kademlia key of the PeerID, which is the SHA256 hash of the [peer.ID]. The
+// zero PeerID has no stored key, so its key is computed on each call.
 func (p PeerID) Key() Key {
-	return NewKey([]byte(p))
+	if p.key.key == (bit256.Key{}) {
+		return NewKey([]byte(p.id))
+	}
+	return p.key
 }
 
 // String calls String on the underlying [peer.ID] and returns a string like
 // QmFoo or 12D3KooBar.
 func (p PeerID) String() string {
-	return peer.ID(p).String()
+	return p.id.String()
 }
 
 // Equal compares the [PeerID] with another by comparing the underlying [peer.ID].
 func (p PeerID) Equal(o PeerID) bool {
-	return peer.ID(p) == peer.ID(o)
+	return p.id == o.id
 }
 
 // RoutingTable is a mapping between [Key] and [PeerID] and provides methods to interact with the mapping

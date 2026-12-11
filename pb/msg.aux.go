@@ -104,7 +104,7 @@ func (m *Message) CloserNodes() []kadt.PeerID {
 
 	ids := make([]kadt.PeerID, 0, len(m.CloserPeers))
 	for _, p := range m.CloserPeers {
-		ids = append(ids, kadt.PeerID(peer.ID(p.Id)))
+		ids = append(ids, kadt.NewPeerID(peer.ID(p.Id)))
 	}
 
 	return ids

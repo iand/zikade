@@ -151,7 +151,7 @@ func (t *Topology) AddClient(cfg *Config) *DHT {
 }
 
 func (t *Topology) makeid(d *DHT) string {
-	return kadt.PeerID(d.host.ID()).String()
+	return kadt.NewPeerID(d.host.ID()).String()
 }
 
 // Connect ensures that a has b in its routing table and vice versa.
@@ -185,18 +185,18 @@ func (t *Topology) Connect(ctx context.Context, a *DHT, b *DHT) {
 	require.NoError(t.tb, err)
 
 	// include state machine runs in the background for a and eventually should add the node to routing table
-	_, err = arn.ExpectRoutingUpdated(ctx, kadt.PeerID(b.host.ID()))
+	_, err = arn.ExpectRoutingUpdated(ctx, kadt.NewPeerID(b.host.ID()))
 	require.NoError(t.tb, err)
 
 	// the routing table should now contain the node
-	require.True(t.tb, a.kad.IsRoutable(ctx, kadt.PeerID(b.host.ID())))
+	require.True(t.tb, a.kad.IsRoutable(ctx, kadt.NewPeerID(b.host.ID())))
 
 	// include state machine runs in the background for b and eventually should add the node to routing table
-	_, err = brn.ExpectRoutingUpdated(ctx, kadt.PeerID(a.host.ID()))
+	_, err = brn.ExpectRoutingUpdated(ctx, kadt.NewPeerID(a.host.ID()))
 	require.NoError(t.tb, err)
 
 	// the routing table should now contain the node
-	require.True(t.tb, b.kad.IsRoutable(ctx, kadt.PeerID(a.host.ID())))
+	require.True(t.tb, b.kad.IsRoutable(ctx, kadt.NewPeerID(a.host.ID())))
 }
 
 // Isolate makes d unreachable by every other DHT in the topology, and them
@@ -242,7 +242,7 @@ func (t *Topology) ExpectRoutingUpdated(ctx context.Context, d *DHT, id peer.ID)
 	rn, ok := t.rns[did]
 	require.True(t.tb, ok, "expected routing notifier for supplied DHT")
 
-	return rn.ExpectRoutingUpdated(ctx, kadt.PeerID(id))
+	return rn.ExpectRoutingUpdated(ctx, kadt.NewPeerID(id))
 }
 
 // ExpectRoutingRemoved blocks until an [EventRoutingRemoved] event is emitted by the supplied [DHT] the specified peer id.
@@ -251,5 +251,5 @@ func (t *Topology) ExpectRoutingRemoved(ctx context.Context, d *DHT, id peer.ID)
 	rn, ok := t.rns[did]
 	require.True(t.tb, ok, "expected routing notifier for supplied DHT")
 
-	return rn.ExpectRoutingRemoved(ctx, kadt.PeerID(id))
+	return rn.ExpectRoutingRemoved(ctx, kadt.NewPeerID(id))
 }

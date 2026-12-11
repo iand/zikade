@@ -1146,14 +1146,14 @@ func TestDHT_Bootstrap_from_configured_peers(t *testing.T) {
 		// bootstrapping is an asynchronous process, wait for it to finish
 		synctest.Wait()
 
-		_, found := d1.rt.GetNode(kadt.PeerID(d2.host.ID()).Key())
+		_, found := d1.rt.GetNode(kadt.NewPeerID(d2.host.ID()).Key())
 		require.True(t, found)
-		_, found = d1.rt.GetNode(kadt.PeerID(d3.host.ID()).Key())
+		_, found = d1.rt.GetNode(kadt.NewPeerID(d3.host.ID()).Key())
 		require.True(t, found)
 
-		_, found = d2.rt.GetNode(kadt.PeerID(d1.host.ID()).Key())
+		_, found = d2.rt.GetNode(kadt.NewPeerID(d1.host.ID()).Key())
 		require.True(t, found)
-		_, found = d3.rt.GetNode(kadt.PeerID(d1.host.ID()).Key())
+		_, found = d3.rt.GetNode(kadt.NewPeerID(d1.host.ID()).Key())
 		require.True(t, found)
 	})
 }

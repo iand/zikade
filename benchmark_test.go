@@ -137,7 +137,7 @@ func BenchmarkRouterSendMessage(b *testing.B) {
 		closerAddrTTL: cfg.CloserPeersAddrTTL,
 		addrFilter:    cfg.AddressFilter,
 	}
-	to := kadt.PeerID(server.ID())
+	to := kadt.NewPeerID(server.ID())
 	req := &pb.Message{Type: pb.Message_FIND_NODE, Key: []byte(newPeerID(b))}
 	ctx := context.Background()
 
@@ -258,7 +258,7 @@ func BenchmarkCloserPeersAddrInfos(b *testing.B) {
 }
 
 func BenchmarkPeerIDKey(b *testing.B) {
-	id := kadt.PeerID(newPeerID(b))
+	id := kadt.NewPeerID(newPeerID(b))
 	b.ReportAllocs()
 	for b.Loop() {
 		_ = id.Key()
@@ -298,7 +298,7 @@ func newBenchServer(b *testing.B, store string, tp trace.TracerProvider) *benchS
 
 	for range benchRoutingTableSize {
 		ai := benchAddrInfo(b)
-		d.rt.AddNode(kadt.PeerID(ai.ID))
+		d.rt.AddNode(kadt.NewPeerID(ai.ID))
 		h.Peerstore().AddAddrs(ai.ID, ai.Addrs, time.Hour)
 	}
 

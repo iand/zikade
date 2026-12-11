@@ -57,7 +57,7 @@ func TestRouterRequestTimesOutOnSilentPeer(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := rtr.GetClosestNodes(ctx, kadt.PeerID(silent.ID()), kadt.PeerID(local.ID()).Key(), deadline)
+		_, err := rtr.GetClosestNodes(ctx, kadt.NewPeerID(silent.ID()), kadt.NewPeerID(local.ID()).Key(), deadline)
 		done <- err
 	}()
 
@@ -138,7 +138,7 @@ func TestRouterFiltersCloserPeersAddrs(t *testing.T) {
 				maxCloserPeers: cfg.maxCloserPeers(),
 			}
 
-			_, err = rtr.GetClosestNodes(ctx, kadt.PeerID(remote.ID()), kadt.PeerID(local.ID()).Key(), time.Now().Add(time.Second))
+			_, err = rtr.GetClosestNodes(ctx, kadt.NewPeerID(remote.ID()), kadt.NewPeerID(local.ID()).Key(), time.Now().Add(time.Second))
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.want, addrStrings(local.Peerstore().Addrs(named.ID)))
@@ -205,7 +205,7 @@ func TestRouterRejectsTooManyCloserPeers(t *testing.T) {
 				maxCloserPeers: limit,
 			}
 
-			nodes, err := rtr.GetClosestNodes(ctx, kadt.PeerID(remote.ID()), kadt.PeerID(local.ID()).Key(), time.Now().Add(time.Second))
+			nodes, err := rtr.GetClosestNodes(ctx, kadt.NewPeerID(remote.ID()), kadt.NewPeerID(local.ID()).Key(), time.Now().Add(time.Second))
 			if tc.wantErr {
 				require.ErrorIs(t, err, xorbie.ErrTooManyCloserNodes)
 				require.Empty(t, nodes)

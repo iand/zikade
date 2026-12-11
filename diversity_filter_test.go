@@ -84,8 +84,8 @@ func (suite *DiversityFilterTestSuite) TestRtPeerIPGroupFilter() {
 
 	filter, err := peerdiversity.NewFilter(gf, "triert/diversity",
 		func(p peer.ID) int {
-			return kadt.PeerID(suite.Peers["1EoooPEER1"].ID).Key().CommonPrefixLength(
-				kadt.PeerID(p).Key())
+			return kadt.NewPeerID(suite.Peers["1EoooPEER1"].ID).Key().CommonPrefixLength(
+				kadt.NewPeerID(p).Key())
 		})
 	require.NoError(t, err)
 
@@ -95,70 +95,70 @@ func (suite *DiversityFilterTestSuite) TestRtPeerIPGroupFilter() {
 		NodeFilter: &TrieRTPeerDiversityFilter{Filter: filter},
 	}
 	rt, err := triert.New[kadt.Key, kadt.PeerID](
-		kadt.PeerID(suite.Peers["1EoooPEER1"].ID), rtcfg)
+		kadt.NewPeerID(suite.Peers["1EoooPEER1"].ID), rtcfg)
 	require.NoError(t, err)
 
 	// add 3 peers with the same IP group (1.1.0.0/16)
-	success := rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER2"].ID))
+	success := rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER2"].ID))
 	require.True(t, success)
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER3"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER3"].ID))
 	require.True(t, success)
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER4"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER4"].ID))
 	require.True(t, success)
 
 	// add another peer with the same IP group (1.1.0.0/16) will fail
 	// (maxForTable = 3)
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER5"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER5"].ID))
 	require.False(t, success)
 
 	// remove 1EoooPEER2 from the routing table
-	success = rt.RemoveKey(kadt.PeerID(suite.Peers["1EoooPEER2"].ID).Key())
+	success = rt.RemoveKey(kadt.NewPeerID(suite.Peers["1EoooPEER2"].ID).Key())
 	require.True(t, success)
 
 	// adding 1EoooPEER8 will fail, because it falls in the same bucket (2) as
 	// 1EoooPEER3 and 1EoooPEER4 and it has the same IP group (maxPerCpl = 2)
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER8"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER8"].ID))
 	require.False(t, success)
 
 	// adding 1EoooPEER6 will succeed, because it belongs to bucket 0, which has
 	// no other peers using the same IP group
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER6"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER6"].ID))
 	require.True(t, success)
 
 	// adding 1EoooPEER7 will succeed, because it doesn't share the same IP
 	// group with any other peer in the routing table
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER7"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER7"].ID))
 	require.True(t, success)
 	// removing the last peer from an IP group
-	success = rt.RemoveKey(kadt.PeerID(suite.Peers["1EoooPEER7"].ID).Key())
+	success = rt.RemoveKey(kadt.NewPeerID(suite.Peers["1EoooPEER7"].ID).Key())
 	require.True(t, success)
 
 	// adding 1EoooPEER9 will fail, because it doesn't have a valid multiaddr
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EoooPEER9"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EoooPEER9"].ID))
 	require.False(t, success)
 
 	// adding 1EooPEER11 will fail, because out of its 2 multiaddrs, one belongs
 	// to an IP group that already has 3 peers in the routing table
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EooPEER11"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EooPEER11"].ID))
 	require.False(t, success)
 
 	// adding 1EooPEER12 will succeed, because it is the first peer in its
 	// ip6 group
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EooPEER12"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EooPEER12"].ID))
 	require.True(t, success)
 
 	// adding 1EooPEER14 will succeed because both its multiaddrs belong to non
 	// full ip groups
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EooPEER14"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EooPEER14"].ID))
 	require.True(t, success)
 
 	// adding 1EooPEER15 will fail because its ip6 group is full for cpl = 1
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EooPEER15"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EooPEER15"].ID))
 	require.False(t, success)
 
 	// adding 1EooPEER13 will succeed, because even tough it shares the same
 	// ip6 group with 1EooPEER15, it has a different cpl
-	success = rt.AddNode(kadt.PeerID(suite.Peers["1EooPEER13"].ID))
+	success = rt.AddNode(kadt.NewPeerID(suite.Peers["1EooPEER13"].ID))
 	require.True(t, success)
 }
 
@@ -186,7 +186,7 @@ func TestRTPeerDiversityFilter(t *testing.T) {
 	rtcfg := &triert.Config[kadt.Key, kadt.PeerID]{
 		NodeFilter: peerFilter,
 	}
-	rt, err := triert.New[kadt.Key, kadt.PeerID](kadt.PeerID(h.ID()), rtcfg)
+	rt, err := triert.New[kadt.Key, kadt.PeerID](kadt.NewPeerID(h.ID()), rtcfg)
 	require.NoError(t, err)
 
 	// connect h to h1 and h2
@@ -197,10 +197,10 @@ func TestRTPeerDiversityFilter(t *testing.T) {
 	require.NoError(t, err)
 
 	// try to add h1 to the routing table. succeeds because it is the first peer
-	success := rt.AddNode(kadt.PeerID(h1.ID()))
+	success := rt.AddNode(kadt.NewPeerID(h1.ID()))
 	require.True(t, success)
 
 	// try to add h2 to the routing table. fails because it is the second peer
-	success = rt.AddNode(kadt.PeerID(h2.ID()))
+	success = rt.AddNode(kadt.NewPeerID(h2.ID()))
 	require.False(t, success)
 }
