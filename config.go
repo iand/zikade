@@ -112,6 +112,10 @@ type Config struct {
 	// Query holds the configuration used for queries managed by the DHT.
 	Query *QueryConfig
 
+	// Publish holds the configuration used for the provider records and values the DHT stores
+	// with other peers.
+	Publish *PublishConfig
+
 	// BucketSize determines the number of closer peers to return
 	BucketSize int
 
@@ -237,6 +241,7 @@ func DefaultConfig() *Config {
 		ReprovideInterval:          22 * time.Hour, // MAGIC
 		ReprovideRegionPrefixBits:  7,              // MAGIC gives 128 regions for a network size of 4500 nodes
 		Query:                      DefaultQueryConfig(),
+		Publish:                    DefaultPublishConfig(),
 	}
 }
 
@@ -281,6 +286,20 @@ func (c *Config) Validate() error {
 		return &ConfigurationError{
 			Component: "Config",
 			Err:       fmt.Errorf("invalid query configuration: %w", err),
+		}
+	}
+
+	if c.Publish == nil {
+		return &ConfigurationError{
+			Component: "Config",
+			Err:       fmt.Errorf("publish configuration must not be nil"),
+		}
+	}
+
+	if err := c.Publish.Validate(); err != nil {
+		return &ConfigurationError{
+			Component: "Config",
+			Err:       fmt.Errorf("invalid publish configuration: %w", err),
 		}
 	}
 
@@ -504,6 +523,57 @@ func (cfg *QueryConfig) Validate() error {
 		return &ConfigurationError{
 			Component: "QueryConfig",
 			Err:       fmt.Errorf("default quorum must not be negative"),
+		}
+	}
+
+	return nil
+}
+
+// PublishConfig contains the configuration options for the provider records and values a [DHT]
+// stores with other peers.
+type PublishConfig struct {
+	// Concurrency is the maximum number of provides and value puts that may run at once. Further
+	// ones wait for one to finish.
+	Concurrency int
+
+	// OptimisticRequestConcurrency is the maximum number of lookup requests a provide or value put
+	// may have in flight once the DHT has an estimate of the network size.
+	OptimisticRequestConcurrency int
+
+	// FollowUpRequestConcurrency is the maximum number of lookup requests a provide or value put
+	// may have in flight before the DHT has an estimate of the network size.
+	FollowUpRequestConcurrency int
+}
+
+// DefaultPublishConfig returns the default publish configuration options for a DHT.
+func DefaultPublishConfig() *PublishConfig {
+	return &PublishConfig{
+		Concurrency:                  3, // MAGIC
+		OptimisticRequestConcurrency: 3, // MAGIC
+		FollowUpRequestConcurrency:   3, // MAGIC
+	}
+}
+
+// Validate checks the configuration options and returns an error if any have invalid values.
+func (cfg *PublishConfig) Validate() error {
+	if cfg.Concurrency < 1 {
+		return &ConfigurationError{
+			Component: "PublishConfig",
+			Err:       fmt.Errorf("concurrency must be greater than zero"),
+		}
+	}
+
+	if cfg.OptimisticRequestConcurrency < 1 {
+		return &ConfigurationError{
+			Component: "PublishConfig",
+			Err:       fmt.Errorf("optimistic request concurrency must be greater than zero"),
+		}
+	}
+
+	if cfg.FollowUpRequestConcurrency < 1 {
+		return &ConfigurationError{
+			Component: "PublishConfig",
+			Err:       fmt.Errorf("follow up request concurrency must be greater than zero"),
 		}
 	}
 

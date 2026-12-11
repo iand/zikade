@@ -187,6 +187,9 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 
 	coordCfg.Publish.Logger = cfg.Logger.With("behaviour", "publish")
 	coordCfg.Publish.VerifyResponse = verifyStoredRecord
+	coordCfg.Publish.PoolConcurrency = cfg.Publish.Concurrency
+	coordCfg.Publish.OptimisticRequestConcurrency = cfg.Publish.OptimisticRequestConcurrency
+	coordCfg.Publish.FollowUpRequestConcurrency = cfg.Publish.FollowUpRequestConcurrency
 	if d.provideKeys != nil {
 		coordCfg.Publish.Keystore = d.provideKeys
 		coordCfg.Publish.RecordSource = d.provideRecord

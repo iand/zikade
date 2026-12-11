@@ -36,6 +36,18 @@ func TestConfig_Validate(t *testing.T) {
 		assert.Error(t, cfg.Validate())
 	})
 
+	t.Run("nil Publish configuration", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Publish = nil
+		assert.Error(t, cfg.Validate())
+	})
+
+	t.Run("invalid Publish configuration", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Publish.Concurrency = 0
+		assert.Error(t, cfg.Validate())
+	})
+
 	t.Run("empty protocol", func(t *testing.T) {
 		cfg := DefaultConfig()
 		cfg.ProtocolID = ""
@@ -256,4 +268,29 @@ func TestQueryConfig_Validate(t *testing.T) {
 		cfg.DefaultQuorum = -1
 		assert.Error(t, cfg.Validate())
 	})
+}
+
+func TestPublishConfig_Validate(t *testing.T) {
+	testCases := []struct {
+		name string
+		set  func(cfg *PublishConfig, v int)
+	}{
+		{"concurrency", func(cfg *PublishConfig, v int) { cfg.Concurrency = v }},
+		{"optimistic request concurrency", func(cfg *PublishConfig, v int) { cfg.OptimisticRequestConcurrency = v }},
+		{"follow up request concurrency", func(cfg *PublishConfig, v int) { cfg.FollowUpRequestConcurrency = v }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, v := range []int{0, -1} {
+				cfg := DefaultPublishConfig()
+				tc.set(cfg, v)
+				assert.Error(t, cfg.Validate(), "value %d", v)
+			}
+
+			cfg := DefaultPublishConfig()
+			tc.set(cfg, 1)
+			assert.NoError(t, cfg.Validate())
+		})
+	}
 }
