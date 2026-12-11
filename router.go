@@ -132,9 +132,7 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 	r.tele.OutboundRequestLatency.Record(ctx, float64(time.Since(start))/float64(time.Millisecond))
 	r.confirmAddrs(to.ID())
 
-	for _, info := range protoResp.CloserPeersAddrInfos() {
-		r.addToPeerStore(info, r.closerAddrTTL)
-	}
+	r.addCloserPeers(protoResp.CloserPeers)
 
 	return &protoResp, err
 }
@@ -173,16 +171,21 @@ func (r *router) confirmAddrs(p peer.ID) {
 	r.addrs.update(p, r.host.Peerstore().Addrs(p))
 }
 
-func (r *router) addToPeerStore(ai peer.AddrInfo, ttl time.Duration) {
-	// Don't add addresses for self or our connected peers. We have better ones.
-	if ai.ID == r.host.ID() || r.host.Network().Connectedness(ai.ID) == network.Connected {
-		return
-	}
+// addCloserPeers adds the filtered addresses of each closer peer to the peerstore, skipping the local
+// node and connected peers before their addresses are decoded.
+func (r *router) addCloserPeers(peers []*pb.Message_Peer) {
+	self := r.host.ID()
+	for _, p := range peers {
+		id := peer.ID(p.Id)
+		if id == self || r.host.Network().Connectedness(id) == network.Connected {
+			continue
+		}
 
-	addrs := r.addrFilter(ai.Addrs)
-	if len(addrs) == 0 {
-		return
-	}
+		addrs := r.addrFilter(p.Addresses())
+		if len(addrs) == 0 {
+			continue
+		}
 
-	r.host.Peerstore().AddAddrs(ai.ID, addrs, ttl)
+		r.host.Peerstore().AddAddrs(id, addrs, r.closerAddrTTL)
+	}
 }

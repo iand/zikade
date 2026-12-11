@@ -146,6 +146,64 @@ func TestRouterFiltersCloserPeersAddrs(t *testing.T) {
 	}
 }
 
+// TestRouterSkipsSelfAndConnectedCloserPeers checks that the addresses a reply gives for the local
+// node and for a connected peer are not added to the peerstore, and those of another peer are.
+func TestRouterSkipsSelfAndConnectedCloserPeers(t *testing.T) {
+	ctx := kadtest.CtxShort(t)
+
+	cfg := DefaultConfig()
+	listenAddr := libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/0")
+
+	local := newTestHost(t, listenAddr)
+	t.Cleanup(func() { local.Close() })
+
+	remote := newTestHost(t, listenAddr)
+	t.Cleanup(func() { remote.Close() })
+
+	other := newPeerID(t)
+
+	// the remote is connected while it answers, so it is the connected closer peer
+	remote.SetStreamHandler(cfg.ProtocolID, func(s network.Stream) {
+		defer s.Close()
+		var req pb.Message
+		if err := pbio.NewDelimitedReader(s, network.MessageSizeMax).ReadMsg(&req); err != nil {
+			return
+		}
+		resp := &pb.Message{
+			Type: req.GetType(),
+			CloserPeers: []*pb.Message_Peer{
+				pb.FromAddrInfo(peer.AddrInfo{ID: local.ID(), Addrs: []ma.Multiaddr{ma.StringCast("/ip4/99.99.99.1/tcp/1")}}),
+				pb.FromAddrInfo(peer.AddrInfo{ID: remote.ID(), Addrs: []ma.Multiaddr{ma.StringCast("/ip4/99.99.99.2/tcp/2")}}),
+				pb.FromAddrInfo(peer.AddrInfo{ID: other, Addrs: []ma.Multiaddr{ma.StringCast("/ip4/99.99.99.3/tcp/3")}}),
+			},
+		}
+		_ = pbio.NewDelimitedWriter(s).WriteMsg(resp)
+	})
+
+	local.Peerstore().AddAddrs(remote.ID(), remote.Addrs(), time.Hour)
+
+	tele, err := NewTelemetry(cfg.MeterProvider, cfg.TracerProvider)
+	require.NoError(t, err)
+
+	rtr := &router{
+		host:           local,
+		protocolID:     cfg.ProtocolID,
+		tele:           tele,
+		logger:         devnull,
+		addrs:          newRoutingAddrs(),
+		closerAddrTTL:  time.Hour,
+		addrFilter:     func(addrs []ma.Multiaddr) []ma.Multiaddr { return addrs },
+		maxCloserPeers: cfg.maxCloserPeers(),
+	}
+
+	_, err = rtr.GetClosestNodes(ctx, kadt.NewPeerID(remote.ID()), kadt.NewPeerID(local.ID()).Key(), time.Now().Add(time.Second))
+	require.NoError(t, err)
+
+	assert.NotContains(t, addrStrings(local.Peerstore().Addrs(local.ID())), "/ip4/99.99.99.1/tcp/1")
+	assert.NotContains(t, addrStrings(local.Peerstore().Addrs(remote.ID())), "/ip4/99.99.99.2/tcp/2")
+	assert.Equal(t, []string{"/ip4/99.99.99.3/tcp/3"}, addrStrings(local.Peerstore().Addrs(other)))
+}
+
 // TestRouterRejectsTooManyCloserPeers checks that a reply holding more closer peers than the
 // limit fails without writing any of them to the peerstore, and a reply at the limit succeeds
 // and writes them.

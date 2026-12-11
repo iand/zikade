@@ -149,6 +149,52 @@ func BenchmarkRouterSendMessage(b *testing.B) {
 	}
 }
 
+func BenchmarkRouterAddCloserPeers(b *testing.B) {
+	const closer = 20
+
+	for _, connected := range []int{0, closer / 2, closer} {
+		b.Run(fmt.Sprintf("connected=%d", connected), func(b *testing.B) {
+			mn := mocknet.New()
+			b.Cleanup(func() { _ = mn.Close() })
+
+			local, err := mn.GenPeer()
+			if err != nil {
+				b.Fatal(err)
+			}
+
+			var peers []*pb.Message_Peer
+			for i := range closer {
+				h, err := mn.GenPeer()
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := mn.LinkPeers(local.ID(), h.ID()); err != nil {
+					b.Fatal(err)
+				}
+				if i < connected {
+					if _, err := mn.ConnectPeers(local.ID(), h.ID()); err != nil {
+						b.Fatal(err)
+					}
+				}
+				ai := benchAddrInfo(b)
+				ai.ID = h.ID()
+				peers = append(peers, pb.FromAddrInfo(ai))
+			}
+
+			rtr := &router{
+				host:          local,
+				closerAddrTTL: time.Hour,
+				addrFilter:    func(addrs []ma.Multiaddr) []ma.Multiaddr { return addrs },
+			}
+
+			b.ReportAllocs()
+			for b.Loop() {
+				rtr.addCloserPeers(peers)
+			}
+		})
+	}
+}
+
 func BenchmarkRecordBackend(b *testing.B) {
 	ctx := context.Background()
 	for _, store := range benchStores {
