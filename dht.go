@@ -202,6 +202,8 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 	}
 
 	coordCfg.Network.Logger = cfg.Logger.With("behaviour", "network")
+	coordCfg.Network.Capacity = cfg.Network.Capacity
+	coordCfg.Network.NodeCapacity = cfg.Network.NodeCapacity
 
 	d.routingAddrs = newRoutingAddrs()
 	d.router = &router{

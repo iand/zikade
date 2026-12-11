@@ -116,6 +116,9 @@ type Config struct {
 	// with other peers.
 	Publish *PublishConfig
 
+	// Network holds the limits on the requests the DHT has queued or in flight to other peers.
+	Network *NetworkConfig
+
 	// BucketSize determines the number of closer peers to return
 	BucketSize int
 
@@ -242,6 +245,7 @@ func DefaultConfig() *Config {
 		ReprovideRegionPrefixBits:  7,              // MAGIC gives 128 regions for a network size of 4500 nodes
 		Query:                      DefaultQueryConfig(),
 		Publish:                    DefaultPublishConfig(),
+		Network:                    DefaultNetworkConfig(),
 	}
 }
 
@@ -300,6 +304,20 @@ func (c *Config) Validate() error {
 		return &ConfigurationError{
 			Component: "Config",
 			Err:       fmt.Errorf("invalid publish configuration: %w", err),
+		}
+	}
+
+	if c.Network == nil {
+		return &ConfigurationError{
+			Component: "Config",
+			Err:       fmt.Errorf("network configuration must not be nil"),
+		}
+	}
+
+	if err := c.Network.Validate(); err != nil {
+		return &ConfigurationError{
+			Component: "Config",
+			Err:       fmt.Errorf("invalid network configuration: %w", err),
 		}
 	}
 
@@ -574,6 +592,45 @@ func (cfg *PublishConfig) Validate() error {
 		return &ConfigurationError{
 			Component: "PublishConfig",
 			Err:       fmt.Errorf("follow up request concurrency must be greater than zero"),
+		}
+	}
+
+	return nil
+}
+
+// NetworkConfig contains the limits on the requests a [DHT] has queued or in flight to other
+// peers.
+type NetworkConfig struct {
+	// Capacity is the maximum number of requests that may be queued or in flight across all
+	// peers.
+	Capacity int
+
+	// NodeCapacity is the maximum number of requests that may be queued or in flight to any one
+	// peer.
+	NodeCapacity int
+}
+
+// DefaultNetworkConfig returns the default network configuration options for a DHT.
+func DefaultNetworkConfig() *NetworkConfig {
+	return &NetworkConfig{
+		Capacity:     256, // MAGIC
+		NodeCapacity: 3,   // MAGIC
+	}
+}
+
+// Validate checks the configuration options and returns an error if any have invalid values.
+func (cfg *NetworkConfig) Validate() error {
+	if cfg.Capacity < 1 {
+		return &ConfigurationError{
+			Component: "NetworkConfig",
+			Err:       fmt.Errorf("capacity must be greater than zero"),
+		}
+	}
+
+	if cfg.NodeCapacity < 1 {
+		return &ConfigurationError{
+			Component: "NetworkConfig",
+			Err:       fmt.Errorf("node capacity must be greater than zero"),
 		}
 	}
 

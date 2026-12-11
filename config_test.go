@@ -48,6 +48,18 @@ func TestConfig_Validate(t *testing.T) {
 		assert.Error(t, cfg.Validate())
 	})
 
+	t.Run("nil Network configuration", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Network = nil
+		assert.Error(t, cfg.Validate())
+	})
+
+	t.Run("invalid Network configuration", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Network.Capacity = 0
+		assert.Error(t, cfg.Validate())
+	})
+
 	t.Run("empty protocol", func(t *testing.T) {
 		cfg := DefaultConfig()
 		cfg.ProtocolID = ""
@@ -289,6 +301,30 @@ func TestPublishConfig_Validate(t *testing.T) {
 			}
 
 			cfg := DefaultPublishConfig()
+			tc.set(cfg, 1)
+			assert.NoError(t, cfg.Validate())
+		})
+	}
+}
+
+func TestNetworkConfig_Validate(t *testing.T) {
+	testCases := []struct {
+		name string
+		set  func(cfg *NetworkConfig, v int)
+	}{
+		{"capacity", func(cfg *NetworkConfig, v int) { cfg.Capacity = v }},
+		{"node capacity", func(cfg *NetworkConfig, v int) { cfg.NodeCapacity = v }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, v := range []int{0, -1} {
+				cfg := DefaultNetworkConfig()
+				tc.set(cfg, v)
+				assert.Error(t, cfg.Validate(), "value %d", v)
+			}
+
+			cfg := DefaultNetworkConfig()
 			tc.set(cfg, 1)
 			assert.NoError(t, cfg.Validate())
 		})
