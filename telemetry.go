@@ -124,6 +124,14 @@ func NewTelemetry(meterProvider metric.MeterProvider, tracerProvider trace.Trace
 	return t, nil
 }
 
+func (t *Telemetry) inboundMetricsEnabled(ctx context.Context) bool {
+	return t.ReceivedMessages.Enabled(ctx) ||
+		t.ReceivedMessageErrors.Enabled(ctx) ||
+		t.ReceivedBytes.Enabled(ctx) ||
+		t.InboundRequestLatency.Enabled(ctx) ||
+		t.LRUCache.Enabled(ctx)
+}
+
 // registerRoutingTableMetrics registers observable gauges that report the routing table's size, how
 // many buckets are occupied, and the size of each occupied bucket tagged by common prefix length.
 func registerRoutingTableMetrics(meterProvider metric.MeterProvider, rt routing.RoutingTableCpl[kadt.Key, kadt.PeerID]) error {

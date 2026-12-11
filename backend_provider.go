@@ -457,6 +457,9 @@ func splitProviderKey(dsKey string) (string, peer.ID, error) {
 
 // trackCacheQuery updates the prometheus metrics about cache hit/miss performance
 func (p *ProvidersBackend) trackCacheQuery(ctx context.Context, hit bool) {
+	if !p.cfg.Tele.LRUCache.Enabled(ctx) {
+		return
+	}
 	set := tele.FromContext(ctx,
 		tele.AttrCacheHit(hit),
 		tele.AttrRecordType("provider"),

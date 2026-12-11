@@ -194,6 +194,9 @@ type Config struct {
 	// TracerProvider provides Tracers that are used by instrumentation code to
 	// trace computational workflows. Check out the [opentelemetry docs]:
 	//
+	// The default is the global provider from [otel.GetTracerProvider]. Set it to the provider
+	// from [go.opentelemetry.io/otel/trace/noop.NewTracerProvider] to turn tracing off.
+	//
 	// [opentelemetry docs]: https://opentelemetry.io/docs/concepts/signals/traces/#tracer-provider
 	TracerProvider trace.TracerProvider
 

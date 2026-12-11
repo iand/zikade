@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/iand/xorbie/coordt"
 	ds "github.com/ipfs/go-datastore"
 	record "github.com/libp2p/go-libp2p-record"
 	recpb "github.com/libp2p/go-libp2p-record/pb"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"go.opentelemetry.io/otel/attribute"
-	otel "go.opentelemetry.io/otel/trace"
 
 	"github.com/probe-lab/zikade/kadt"
 	"github.com/probe-lab/zikade/pb"
@@ -251,8 +251,11 @@ func (d *DHT) handleGetProviders(ctx context.Context, remote peer.ID, req *pb.Me
 // closerPeers returns the closest peers to the given target key this host knows
 // about. It doesn't return 1) itself 2) the peer that asked for closer peers.
 func (d *DHT) closerPeers(ctx context.Context, remote peer.ID, target kadt.Key) []*pb.Message_Peer {
-	_, span := d.tele.Tracer.Start(ctx, "DHT.closerPeers", otel.WithAttributes(attribute.String("remote", remote.String()), attribute.String("target", target.HexString())))
+	_, span := coordt.StartSpan(ctx, d.tele.Tracer, "DHT.closerPeers")
 	defer span.End()
+	if span.IsRecording() {
+		span.SetAttributes(attribute.String("remote", remote.String()), attribute.String("target", target.HexString()))
+	}
 
 	peers := d.rt.NearestNodes(target, d.cfg.BucketSize)
 	if len(peers) == 0 {

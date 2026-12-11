@@ -11,13 +11,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iand/xorbie/coordt"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-msgio"
 	"github.com/libp2p/go-msgio/pbio"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
-	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/probe-lab/zikade/pb"
@@ -35,17 +35,18 @@ func (d *DHT) streamHandler(s network.Stream) {
 	}
 	defer d.goroutines.Done()
 
-	attrs := []attribute.KeyValue{
-		tele.AttrPeerID(d.host.ID().String()),
-		tele.AttrInstanceID(fmt.Sprintf("%p", d)),
-	}
-
-	// start stream handler span
-	ctx, span := d.tele.Tracer.Start(context.Background(), "DHT.streamHandler", trace.WithAttributes(attrs...))
+	ctx, span := coordt.StartSpan(context.Background(), d.tele.Tracer, "DHT.streamHandler")
 	defer span.End()
 
-	// attach attribute to context to make them available to metrics below
-	ctx = tele.WithAttributes(ctx, attrs...)
+	if span.IsRecording() || d.tele.inboundMetricsEnabled(ctx) {
+		attrs := []attribute.KeyValue{
+			tele.AttrPeerID(d.host.ID().String()),
+			tele.AttrInstanceID(fmt.Sprintf("%p", d)),
+		}
+		span.SetAttributes(attrs...)
+		// attach attribute to context to make them available to metrics below
+		ctx = tele.WithAttributes(ctx, attrs...)
+	}
 
 	if err := s.Scope().SetService(ServiceName); err != nil {
 		d.log.LogAttrs(ctx, slog.LevelWarn, "error attaching stream to DHT service", slog.String("err", err.Error()))
@@ -83,11 +84,13 @@ func (d *DHT) streamHandler(s network.Stream) {
 // it will return nil indicating the end of the stream or all messages have been
 // processed correctly.
 func (d *DHT) handleNewStream(ctx context.Context, s network.Stream) error {
-	ctx, span := d.tele.Tracer.Start(ctx, "DHT.handleNewStream")
+	ctx, span := coordt.StartSpan(ctx, d.tele.Tracer, "DHT.handleNewStream")
 	defer span.End()
 
-	// init structured logger that always contains the remote peers PeerID
-	slogger := d.log.With(slog.String("from", s.Conn().RemotePeer().String()))
+	slogger := d.log
+	if d.log.Enabled(ctx, slog.LevelDebug) {
+		slogger = d.log.With(slog.String("from", s.Conn().RemotePeer().String()))
+	}
 
 	// reset the stream after it was idle for too long
 	if err := s.SetDeadline(time.Now().Add(d.cfg.TimeoutStreamIdle)); err != nil {
@@ -125,22 +128,33 @@ func (d *DHT) handleNewStream(ctx context.Context, s network.Stream) error {
 			return fmt.Errorf("reset stream deadline: %w", err)
 		}
 
-		msgType := req.GetType().String()
-		msgKey := base64.StdEncoding.EncodeToString(req.GetKey())
-		msgCtx := tele.WithAttributes(ctx, tele.AttrMessageType(msgType), tele.AttrKey(msgKey))
-		msgLogger := slogger.With(slog.String("type", msgType), slog.String("key", msgKey))
-
-		// track message metrics
-		mattrs := metric.WithAttributeSet(tele.FromContext(msgCtx))
-		d.tele.ReceivedMessages.Add(msgCtx, 1, mattrs)
-		d.tele.ReceivedBytes.Record(msgCtx, int64(len(data)), mattrs)
+		metricsOn := d.tele.inboundMetricsEnabled(ctx)
+		debugOn := slogger.Enabled(ctx, slog.LevelDebug)
+		msgCtx := ctx
+		msgLogger := slogger
+		var mattrs metric.MeasurementOption
+		if metricsOn || debugOn {
+			msgType := req.GetType().String()
+			msgKey := base64.StdEncoding.EncodeToString(req.GetKey())
+			if metricsOn {
+				msgCtx = tele.WithAttributes(ctx, tele.AttrMessageType(msgType), tele.AttrKey(msgKey))
+				mattrs = metric.WithAttributeSet(tele.FromContext(msgCtx))
+				d.tele.ReceivedMessages.Add(msgCtx, 1, mattrs)
+				d.tele.ReceivedBytes.Record(msgCtx, int64(len(data)), mattrs)
+			}
+			if debugOn {
+				msgLogger = slogger.With(slog.String("type", msgType), slog.String("key", msgKey))
+			}
+		}
 
 		// 3. handle the message and gather response
 		msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "handling message")
 		resp, err := d.handleMsg(msgCtx, s.Conn().RemotePeer(), req)
 		if err != nil {
 			msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "error handling message", slog.Duration("time", time.Since(startTime)), slog.String("error", err.Error()))
-			d.tele.ReceivedMessageErrors.Add(msgCtx, 1, mattrs)
+			if metricsOn {
+				d.tele.ReceivedMessageErrors.Add(msgCtx, 1, mattrs)
+			}
 			return err
 		}
 		msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "handled message", slog.Duration("time", time.Since(startTime)))
@@ -159,7 +173,9 @@ func (d *DHT) handleNewStream(ctx context.Context, s network.Stream) error {
 		// final logging, metrics tracking
 		latency := time.Since(startTime)
 		msgLogger.LogAttrs(msgCtx, slog.LevelDebug, "responded to message", slog.Duration("time", latency))
-		d.tele.InboundRequestLatency.Record(msgCtx, float64(latency.Milliseconds()), mattrs)
+		if metricsOn {
+			d.tele.InboundRequestLatency.Record(msgCtx, float64(latency.Milliseconds()), mattrs)
+		}
 	}
 }
 
@@ -167,7 +183,7 @@ func (d *DHT) handleNewStream(ctx context.Context, s network.Stream) error {
 // corresponding bytes. If an error occurs it, logs it, and updates the metrics.
 // If the bytes are empty and the error is nil, the remote peer returned
 func (d *DHT) streamReadMsg(ctx context.Context, slogger *slog.Logger, r msgio.Reader) ([]byte, error) {
-	ctx, span := d.tele.Tracer.Start(ctx, "DHT.streamReadMsg")
+	ctx, span := coordt.StartSpan(ctx, d.tele.Tracer, "DHT.streamReadMsg")
 	defer span.End()
 
 	data, err := r.ReadMsg()
@@ -195,7 +211,7 @@ func (d *DHT) streamReadMsg(ctx context.Context, slogger *slog.Logger, r msgio.R
 // protobuf message. If an error occurs, it will be logged and the metrics will
 // be updated.
 func (d *DHT) streamUnmarshalMsg(ctx context.Context, slogger *slog.Logger, data []byte) (*pb.Message, error) {
-	ctx, span := d.tele.Tracer.Start(ctx, "DHT.streamUnmarshalMsg")
+	ctx, span := coordt.StartSpan(ctx, d.tele.Tracer, "DHT.streamUnmarshalMsg")
 	defer span.End()
 
 	var req pb.Message
@@ -215,8 +231,11 @@ func (d *DHT) streamUnmarshalMsg(ctx context.Context, slogger *slog.Logger, data
 // handleMsg handles the give protobuf message based on its type from the
 // given remote peer.
 func (d *DHT) handleMsg(ctx context.Context, remote peer.ID, req *pb.Message) (*pb.Message, error) {
-	ctx, span := d.tele.Tracer.Start(ctx, "DHT.handle_"+req.GetType().String(), trace.WithAttributes(attribute.String("remote_id", remote.String())))
+	ctx, span := coordt.StartSpan(ctx, d.tele.Tracer, handleSpanName(req.GetType()))
 	defer span.End()
+	if span.IsRecording() {
+		span.SetAttributes(attribute.String("remote_id", remote.String()))
+	}
 
 	switch req.GetType() {
 	case pb.Message_FIND_NODE:
@@ -236,10 +255,25 @@ func (d *DHT) handleMsg(ctx context.Context, remote peer.ID, req *pb.Message) (*
 	}
 }
 
+var handleSpanNames = func() map[pb.Message_MessageType]string {
+	names := make(map[pb.Message_MessageType]string, len(pb.Message_MessageType_name))
+	for v, name := range pb.Message_MessageType_name {
+		names[pb.Message_MessageType(v)] = "DHT.handle_" + name
+	}
+	return names
+}()
+
+func handleSpanName(t pb.Message_MessageType) string {
+	if name, ok := handleSpanNames[t]; ok {
+		return name
+	}
+	return "DHT.handle_" + t.String()
+}
+
 // streamWriteMsg sends the given message over the stream and handles traces
 // and telemetry.
 func (d *DHT) streamWriteMsg(ctx context.Context, slogger *slog.Logger, s network.Stream, msg *pb.Message) error {
-	ctx, span := d.tele.Tracer.Start(ctx, "DHT.streamWriteMsg")
+	ctx, span := coordt.StartSpan(ctx, d.tele.Tracer, "DHT.streamWriteMsg")
 	defer span.End()
 
 	if err := writeMsg(s, msg); err != nil {
