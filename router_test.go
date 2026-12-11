@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/iand/xorbie"
 	"github.com/probe-lab/zikade/internal/kadtest"
 	"github.com/probe-lab/zikade/kadt"
 	"github.com/probe-lab/zikade/pb"
@@ -127,18 +128,99 @@ func TestRouterFiltersCloserPeersAddrs(t *testing.T) {
 			require.NoError(t, err)
 
 			rtr := &router{
-				host:          local,
-				protocolID:    cfg.ProtocolID,
-				tele:          tele,
-				addrs:         newRoutingAddrs(),
-				closerAddrTTL: time.Hour,
-				addrFilter:    AddrFilterPrivate,
+				host:           local,
+				protocolID:     cfg.ProtocolID,
+				tele:           tele,
+				logger:         devnull,
+				addrs:          newRoutingAddrs(),
+				closerAddrTTL:  time.Hour,
+				addrFilter:     AddrFilterPrivate,
+				maxCloserPeers: cfg.maxCloserPeers(),
 			}
 
 			_, err = rtr.GetClosestNodes(ctx, kadt.PeerID(remote.ID()), kadt.PeerID(local.ID()).Key(), time.Now().Add(time.Second))
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.want, addrStrings(local.Peerstore().Addrs(named.ID)))
+		})
+	}
+}
+
+// TestRouterRejectsTooManyCloserPeers checks that a reply holding more closer peers than the
+// limit fails without writing any of them to the peerstore, and a reply at the limit succeeds
+// and writes them.
+func TestRouterRejectsTooManyCloserPeers(t *testing.T) {
+	const limit = 3
+
+	testCases := []struct {
+		name    string
+		closer  int
+		wantErr bool
+	}{
+		{name: "at limit", closer: limit, wantErr: false},
+		{name: "over limit", closer: limit + 1, wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := kadtest.CtxShort(t)
+
+			cfg := DefaultConfig()
+			listenAddr := libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/0")
+
+			local := newTestHost(t, listenAddr)
+			t.Cleanup(func() { local.Close() })
+
+			named := make([]peer.AddrInfo, tc.closer)
+			pbPeers := make([]*pb.Message_Peer, tc.closer)
+			for i := range named {
+				named[i] = peer.AddrInfo{ID: newPeerID(t), Addrs: []ma.Multiaddr{ma.StringCast("/ip4/99.99.99.99/tcp/2000")}}
+				pbPeers[i] = pb.FromAddrInfo(named[i])
+			}
+
+			remote := newTestHost(t, listenAddr)
+			t.Cleanup(func() { remote.Close() })
+			remote.SetStreamHandler(cfg.ProtocolID, func(s network.Stream) {
+				defer s.Close()
+				var req pb.Message
+				if err := pbio.NewDelimitedReader(s, network.MessageSizeMax).ReadMsg(&req); err != nil {
+					return
+				}
+				_ = pbio.NewDelimitedWriter(s).WriteMsg(&pb.Message{Type: req.GetType(), CloserPeers: pbPeers})
+			})
+
+			local.Peerstore().AddAddrs(remote.ID(), remote.Addrs(), time.Hour)
+
+			tele, err := NewTelemetry(cfg.MeterProvider, cfg.TracerProvider)
+			require.NoError(t, err)
+
+			rtr := &router{
+				host:           local,
+				protocolID:     cfg.ProtocolID,
+				tele:           tele,
+				logger:         devnull,
+				addrs:          newRoutingAddrs(),
+				closerAddrTTL:  time.Hour,
+				addrFilter:     AddrFilterIdentity,
+				maxCloserPeers: limit,
+			}
+
+			nodes, err := rtr.GetClosestNodes(ctx, kadt.PeerID(remote.ID()), kadt.PeerID(local.ID()).Key(), time.Now().Add(time.Second))
+			if tc.wantErr {
+				require.ErrorIs(t, err, xorbie.ErrTooManyCloserNodes)
+				require.Empty(t, nodes)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, nodes, tc.closer)
+			}
+
+			for _, ai := range named {
+				if tc.wantErr {
+					assert.Empty(t, local.Peerstore().Addrs(ai.ID))
+				} else {
+					assert.Equal(t, []string{"/ip4/99.99.99.99/tcp/2000"}, addrStrings(local.Peerstore().Addrs(ai.ID)))
+				}
+			}
 		})
 	}
 }

@@ -115,6 +115,10 @@ type Config struct {
 	// BucketSize determines the number of closer peers to return
 	BucketSize int
 
+	// MaxCloserPeers is the most closer peers a reply may hold before it is rejected as
+	// invalid and the request counted as failed. Zero means twice BucketSize.
+	MaxCloserPeers int
+
 	// BootstrapPeers is the list of peers that should be used to bootstrap
 	// into the DHT network.
 	BootstrapPeers []peer.AddrInfo
@@ -284,6 +288,13 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if c.MaxCloserPeers < 0 {
+		return &ConfigurationError{
+			Component: "Config",
+			Err:       fmt.Errorf("max closer peers must not be negative"),
+		}
+	}
+
 	if c.BootstrapMinimumPopulation < 0 {
 		return &ConfigurationError{
 			Component: "Config",
@@ -394,6 +405,13 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+func (c *Config) maxCloserPeers() int {
+	if c.MaxCloserPeers == 0 {
+		return 2 * c.BucketSize
+	}
+	return c.MaxCloserPeers
 }
 
 // AddrFilterIdentity is an [AddressFilter] that does not apply any filtering

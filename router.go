@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/host"
@@ -17,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/iand/xorbie"
 	"github.com/iand/xorbie/coordt"
 	"github.com/probe-lab/zikade/kadt"
 	"github.com/probe-lab/zikade/pb"
@@ -43,6 +45,11 @@ type router struct {
 
 	// addrFilter is applied to the addresses of peers named in a reply's closer peers.
 	addrFilter AddressFilter
+
+	// maxCloserPeers is the most closer peers a reply may hold before it is rejected.
+	maxCloserPeers int
+
+	logger *slog.Logger
 }
 
 var _ coordt.Router[kadt.Key, kadt.PeerID, *pb.Message] = (*router)(nil)
@@ -115,6 +122,12 @@ func (r *router) SendMessage(ctx context.Context, to kadt.PeerID, req *pb.Messag
 	if err = proto.Unmarshal(data, &protoResp); err != nil {
 		r.tele.SentRequestErrors.Add(ctx, 1)
 		return nil, fmt.Errorf("unmarshal message: %w", err)
+	}
+
+	if n := len(protoResp.CloserPeers); n > r.maxCloserPeers {
+		r.tele.SentRequestErrors.Add(ctx, 1)
+		r.logger.Warn("rejected reply with too many closer peers", slog.String("peer_id", to.String()), slog.Int("closer_peers", n), slog.Int("limit", r.maxCloserPeers))
+		return nil, fmt.Errorf("%w: %d, limit %d", xorbie.ErrTooManyCloserNodes, n, r.maxCloserPeers)
 	}
 	r.tele.OutboundRequestLatency.Record(ctx, float64(time.Since(start))/float64(time.Millisecond))
 	r.confirmAddrs(peer.ID(to))

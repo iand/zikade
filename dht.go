@@ -171,6 +171,7 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 	coordCfg.MeterProvider = cfg.MeterProvider
 	coordCfg.TracerProvider = cfg.TracerProvider
 	coordCfg.ReplicationFactor = cfg.BucketSize
+	coordCfg.MaxCloserNodes = cfg.maxCloserPeers()
 
 	coordCfg.Query.Logger = cfg.Logger.With("behaviour", "query")
 	coordCfg.Query.Concurrency = cfg.Query.Concurrency
@@ -201,12 +202,14 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 
 	d.routingAddrs = newRoutingAddrs()
 	d.router = &router{
-		host:          h,
-		protocolID:    cfg.ProtocolID,
-		tele:          d.tele,
-		addrs:         d.routingAddrs,
-		closerAddrTTL: cfg.CloserPeersAddrTTL,
-		addrFilter:    cfg.AddressFilter,
+		host:           h,
+		protocolID:     cfg.ProtocolID,
+		tele:           d.tele,
+		logger:         cfg.Logger,
+		addrs:          d.routingAddrs,
+		closerAddrTTL:  cfg.CloserPeersAddrTTL,
+		addrFilter:     cfg.AddressFilter,
+		maxCloserPeers: cfg.maxCloserPeers(),
 	}
 	d.kad, err = xorbie.NewCoordinator(kadt.PeerID(d.host.ID()), d.router, d.rt, coordCfg)
 	if err != nil {
@@ -517,7 +520,8 @@ func (d *DHT) NetworkSize() (netsize.Estimate, error) {
 //
 // The stream deadline is the earlier of the context deadline and [QueryConfig.RequestTimeout]
 // from now. The response is returned unchecked; a PUT_VALUE response echoes the record the peer
-// stored. Closer peers in the response are added to the peerstore.
+// stored. Closer peers in the response are added to the peerstore, unless the response holds
+// more than [Config.MaxCloserPeers], in which case it is rejected with an error and none are.
 func (d *DHT) SendMessage(ctx context.Context, p peer.ID, req *pb.Message) (*pb.Message, error) {
 	if req == nil {
 		return nil, fmt.Errorf("nil request")

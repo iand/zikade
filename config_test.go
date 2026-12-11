@@ -145,6 +145,18 @@ func TestConfig_Validate(t *testing.T) {
 		assert.Error(t, cfg.Validate())
 	})
 
+	t.Run("negative max closer peers", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.MaxCloserPeers = -1
+		assert.Error(t, cfg.Validate())
+	})
+
+	t.Run("max closer peers defaults to twice bucket size", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.BucketSize = 7
+		assert.Equal(t, 14, cfg.maxCloserPeers())
+	})
+
 	t.Run("default reprovide region prefix bits", func(t *testing.T) {
 		cfg := DefaultConfig()
 		assert.Equal(t, 7, cfg.ReprovideRegionPrefixBits)
