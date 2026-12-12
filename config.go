@@ -500,9 +500,9 @@ type QueryConfig struct {
 // DefaultQueryConfig returns the default query configuration options for a DHT.
 func DefaultQueryConfig() *QueryConfig {
 	return &QueryConfig{
-		Concurrency:        3,               // MAGIC
+		Concurrency:        16,              // measured under load, 2026-12-12
 		Timeout:            5 * time.Minute, // MAGIC
-		RequestConcurrency: 3,               // MAGIC
+		RequestConcurrency: 3,               // measured under load, 2026-12-12
 		RequestTimeout:     time.Minute,     // MAGIC
 		DefaultQuorum:      0,               // MAGIC
 	}
@@ -613,8 +613,8 @@ type NetworkConfig struct {
 // DefaultNetworkConfig returns the default network configuration options for a DHT.
 func DefaultNetworkConfig() *NetworkConfig {
 	return &NetworkConfig{
-		Capacity:     256, // MAGIC
-		NodeCapacity: 3,   // MAGIC
+		Capacity:     256, // measured under load, 2026-12-12
+		NodeCapacity: 3,   // measured under load, 2026-12-12
 	}
 }
 
