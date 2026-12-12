@@ -243,7 +243,12 @@ func New(h host.Host, cfg *Config) (_ *DHT, err error) {
 	// consume these events asynchronously
 	d.goroutines.Go(func() { d.consumeNetworkEvents(d.sub) })
 
-	// provider garbage collection starts after the last step of New that can fail
+	// the coordinator and provider garbage collection start after the last step of New that
+	// can fail, and the coordinator after its routing notifier is set, so that the notifier
+	// receives every routing update
+	if err := d.kad.Start(); err != nil {
+		return nil, fmt.Errorf("start coordinator: %w", err)
+	}
 	if d.ownProviders != nil {
 		d.ownProviders.StartGarbageCollection()
 	}
