@@ -507,7 +507,7 @@ func DefaultQueryConfig() *QueryConfig {
 		Concurrency:             16,              // measured under load, 2026-12-12
 		Timeout:                 5 * time.Minute, // MAGIC
 		RequestConcurrency:      3,               // measured under load, 2026-12-12
-		ValueRequestConcurrency: 10,              // matches libp2pkad, to be measured under load
+		ValueRequestConcurrency: 10,              // measured under load, 2026-12-12
 		RequestTimeout:          time.Minute,     // MAGIC
 		DefaultQuorum:           0,               // MAGIC
 	}
