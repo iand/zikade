@@ -481,9 +481,13 @@ type QueryConfig struct {
 	// Timeout defines the time to wait before terminating a query that is not making progress
 	Timeout time.Duration
 
-	// RequestConcurrency defines the maximum number of concurrent requests that each query may have in flight.
-	// The maximum number of concurrent requests is equal to [RequestConcurrency] multiplied by [Concurrency].
+	// RequestConcurrency defines the maximum number of concurrent requests that each FindPeer or
+	// FindProviders query may have in flight.
 	RequestConcurrency int
+
+	// ValueRequestConcurrency defines the maximum number of concurrent requests that each GetValue
+	// or SearchValue query may have in flight.
+	ValueRequestConcurrency int
 
 	// RequestTimeout defines the time to wait before terminating a request to a node that has not responded.
 	RequestTimeout time.Duration
@@ -500,11 +504,12 @@ type QueryConfig struct {
 // DefaultQueryConfig returns the default query configuration options for a DHT.
 func DefaultQueryConfig() *QueryConfig {
 	return &QueryConfig{
-		Concurrency:        16,              // measured under load, 2026-12-12
-		Timeout:            5 * time.Minute, // MAGIC
-		RequestConcurrency: 3,               // measured under load, 2026-12-12
-		RequestTimeout:     time.Minute,     // MAGIC
-		DefaultQuorum:      0,               // MAGIC
+		Concurrency:             16,              // measured under load, 2026-12-12
+		Timeout:                 5 * time.Minute, // MAGIC
+		RequestConcurrency:      3,               // measured under load, 2026-12-12
+		ValueRequestConcurrency: 10,              // matches libp2pkad, to be measured under load
+		RequestTimeout:          time.Minute,     // MAGIC
+		DefaultQuorum:           0,               // MAGIC
 	}
 }
 
@@ -527,6 +532,13 @@ func (cfg *QueryConfig) Validate() error {
 		return &ConfigurationError{
 			Component: "QueryConfig",
 			Err:       fmt.Errorf("request concurrency must be greater than zero"),
+		}
+	}
+
+	if cfg.ValueRequestConcurrency < 1 {
+		return &ConfigurationError{
+			Component: "QueryConfig",
+			Err:       fmt.Errorf("value request concurrency must be greater than zero"),
 		}
 	}
 

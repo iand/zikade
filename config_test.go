@@ -263,6 +263,15 @@ func TestQueryConfig_Validate(t *testing.T) {
 		assert.Error(t, cfg.Validate())
 	})
 
+	t.Run("value request concurrency positive", func(t *testing.T) {
+		cfg := DefaultQueryConfig()
+
+		cfg.ValueRequestConcurrency = 0
+		assert.Error(t, cfg.Validate())
+		cfg.ValueRequestConcurrency = -1
+		assert.Error(t, cfg.Validate())
+	})
+
 	t.Run("request timeout positive", func(t *testing.T) {
 		cfg := DefaultQueryConfig()
 

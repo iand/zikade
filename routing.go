@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	otel "go.opentelemetry.io/otel/trace"
 
+	"github.com/iand/xorbie"
 	"github.com/iand/xorbie/coordt"
 	"github.com/probe-lab/zikade/kadt"
 	"github.com/probe-lab/zikade/pb"
@@ -64,7 +65,7 @@ func (d *DHT) FindPeerProgress(ctx context.Context, id peer.ID, onVisit func(nod
 		return nil
 	}
 
-	_, _, err := d.kad.QueryClosest(ctx, kadt.NewPeerID(id).Key(), fn, d.cfg.BucketSize)
+	_, _, err := d.kad.QueryClosest(ctx, kadt.NewPeerID(id).Key(), fn, &xorbie.QueryOptions{NumResults: d.cfg.BucketSize})
 	if err != nil {
 		return peer.AddrInfo{}, fmt.Errorf("failed to run query: %w", err)
 	}
@@ -251,7 +252,7 @@ func (d *DHT) findProvidersAsyncRoutine(ctx context.Context, c cid.Cid, count in
 		return nil
 	}
 
-	_, _, err = d.kad.QueryMessage(ctx, msg, fn, d.cfg.BucketSize)
+	_, _, err = d.kad.QueryMessage(ctx, msg, fn, &xorbie.QueryOptions{NumResults: d.cfg.BucketSize})
 	if err != nil {
 		span.RecordError(err)
 		d.log.Warn("Failed querying", slog.String("cid", c.String()), slog.String("err", err.Error()))
@@ -330,7 +331,7 @@ func (d *DHT) FindProvidersProgress(ctx context.Context, c cid.Cid, count int, o
 		return nil
 	}
 
-	if _, _, err := d.kad.QueryMessage(ctx, msg, fn, d.cfg.BucketSize); err != nil {
+	if _, _, err := d.kad.QueryMessage(ctx, msg, fn, &xorbie.QueryOptions{NumResults: d.cfg.BucketSize}); err != nil {
 		return nil, fmt.Errorf("failed to run query: %w", err)
 	}
 
@@ -575,7 +576,10 @@ func (d *DHT) searchValueRoutine(ctx context.Context, backend Backend, ns string
 		return nil
 	}
 
-	_, _, err := d.kad.QueryMessage(ctx, req, fn, d.cfg.BucketSize)
+	_, _, err := d.kad.QueryMessage(ctx, req, fn, &xorbie.QueryOptions{
+		NumResults:         d.cfg.BucketSize,
+		RequestConcurrency: d.cfg.Query.ValueRequestConcurrency,
+	})
 	if err != nil {
 		d.warnErr(err, "Search value query failed")
 		return
